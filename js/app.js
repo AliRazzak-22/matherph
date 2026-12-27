@@ -272,7 +272,7 @@ async function saveEmployee(event) {
     await store.addEmployee(name);
     closeSheets();
     selectTab(0);
-    showToast(store.mode === "cloud" ? "تم حفظ حساب الموظف في السحابة" : "تم حفظ حساب الموظف على هذا الجهاز");
+    showToast("تم حفظ حساب الموظف");
   } catch {
     $("#employee-error").textContent = "تعذر الحفظ. تحقق من الاتصال ثم حاول مجدداً.";
   } finally {
@@ -304,7 +304,7 @@ async function saveTransaction(event) {
       note: $("#transaction-note").value.trim()
     });
     closeSheets();
-    showToast(store.mode === "cloud" ? "تم الحفظ ومزامنة الحساب" : "تم حفظ الحركة على هذا الجهاز");
+    showToast("تم حفظ الحركة");
   } catch {
     $("#transaction-error").textContent = "تعذر الحفظ. تحقق من الاتصال ثم حاول مجدداً.";
   } finally {
