@@ -46,14 +46,6 @@
     <div class="vp" id="tabs-viewport">
       <div class="trk" id="tabs-track">
         <section class="tab on" id="accounts-page" aria-label="الحسابات">
-          <div class="g hero">
-            <div class="k">إجمالي الديون الحالية</div>
-            <div class="x cr"><span id="total-balance">٠</span> <span class="cur">د.ع</span></div>
-            <div class="mu" id="employee-count">موظف واحد</div>
-            <div class="stb"><i id="hero-debt-bar" style="width:100%"></i><i id="hero-pay-bar" style="width:0%"></i></div>
-            <div class="ch"><span class="cr">دين <b id="total-debts">٠</b></span><span class="cg">تسديد <b id="total-payments">٠</b></span></div>
-          </div>
-
           <input class="srch" id="employee-search" type="search" placeholder="ابحث عن موظف…" autocomplete="off">
 
           <h2>حسابات الموظفين <span class="cnt mu" id="visible-count"></span></h2>
@@ -104,10 +96,6 @@
         <div class="mu" id="statement-balance-label">الرصيد المتبقي</div>
         <div class="big" id="statement-balance-wrap"><span id="statement-balance">٠</span> <span class="mu unit">د.ع</span></div>
       </div>
-      <div class="tiles">
-        <div class="t"><div class="k">مجموع الدين</div><div class="x cr" id="statement-debts">٠</div></div>
-        <div class="t"><div class="k">مجموع التسديد</div><div class="x cg" id="statement-payments">٠</div></div>
-      </div>
       <div class="actrow">
         <button class="btn or" type="button" data-transaction="debt">＋ إضافة دين</button>
         <button class="btn gr" type="button" data-transaction="payment">✓ تسديد</button>
@@ -115,7 +103,7 @@
       <h2>كشف الحساب</h2>
       <div class="g sc" id="statement-table-wrap" hidden>
         <table>
-          <thead><tr><th>التاريخ</th><th>دين</th><th>تسديد</th><th>الرصيد</th></tr></thead>
+          <thead><tr><th>التاريخ</th><th>الحركة</th><th>المبلغ</th><th>الرصيد المتراكم</th></tr></thead>
           <tbody id="statement-rows"></tbody>
         </table>
       </div>

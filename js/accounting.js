@@ -10,7 +10,7 @@ export function parseAmount(value) {
 }
 
 export function formatAmount(value) {
-  return new Intl.NumberFormat("ar-IQ", { maximumFractionDigits: 0 }).format(value);
+  return new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(value);
 }
 
 export function summarizeTransactions(transactions) {
@@ -54,7 +54,7 @@ export function describeDate(dateString) {
   const [year, month, day] = dateString.split("-").map(Number);
   const date = new Date(year, month - 1, day);
   if (Number.isNaN(date.getTime())) return "";
-  return new Intl.DateTimeFormat("ar-IQ", {
+  return new Intl.DateTimeFormat("ar-u-nu-latn", {
     weekday: "long",
     day: "numeric",
     month: "long",
@@ -64,19 +64,11 @@ export function describeDate(dateString) {
 
 export function shortDate(dateString) {
   const [year, month, day] = dateString.split("-").map(Number);
-  return new Intl.DateTimeFormat("ar-IQ", {
-    day: "numeric",
-    month: "short",
-    year: "numeric"
-  }).format(new Date(year, month - 1, day));
+  const pad = n => String(n).padStart(2, "0");
+  return `${pad(day)}/${pad(month)}/${year}`;
 }
 
 export function weekday(dateString) {
   const [year, month, day] = dateString.split("-").map(Number);
-  return new Intl.DateTimeFormat("ar-IQ", { weekday: "long" }).format(new Date(year, month - 1, day));
-}
-
-export function initials(name) {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  return parts.slice(0, 2).map(part => part[0]).join("");
+  return new Intl.DateTimeFormat("ar-u-nu-latn", { weekday: "long" }).format(new Date(year, month - 1, day));
 }

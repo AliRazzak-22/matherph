@@ -2,7 +2,7 @@ import { createStore } from "./store.js";
 import {
   parseAmount, formatAmount, summarizeTransactions, transactionsForEmployee,
   withRunningBalances, compareTransactionsAscending, localDateString, describeDate,
-  shortDate, weekday, initials
+  shortDate, weekday
 } from "./accounting.js";
 
 const $ = id => document.getElementById(id);
@@ -17,18 +17,6 @@ function plural(n, one, two, few, many) {
   return `${fmt(n)} ${many}`;
 }
 const fmt = n => formatAmount(n);
-
-const AVATAR_COLORS = [
-  "linear-gradient(135deg,#0ec2a8,#22c1dd)", "linear-gradient(135deg,#3fd06a,#0ec2a8)",
-  "linear-gradient(135deg,#22c1dd,#5f7cf7)", "linear-gradient(135deg,#ff9500,#ff5e57)",
-  "linear-gradient(135deg,#8bf7cd,#0ec2a8)", "linear-gradient(135deg,#af52de,#22c1dd)",
-  "linear-gradient(135deg,#ff3b30,#ff9500)", "linear-gradient(135deg,#34c759,#22c1dd)"
-];
-const avatarColor = name => {
-  let h = 0;
-  for (const ch of name) h = (h * 31 + ch.codePointAt(0)) >>> 0;
-  return AVATAR_COLORS[h % AVATAR_COLORS.length];
-};
 const normalizeName = v => String(v || "").trim().replace(/\s+/g, " ").toLowerCase();
 
 const state = {
@@ -268,31 +256,13 @@ function balanceOf(id) {
   return summarizeTransactions(transactionsForEmployee(state.transactions, id)).balance;
 }
 
-function renderSummary() {
-  const sum = summarizeTransactions(state.transactions);
-  $("total-balance").textContent = fmt(sum.balance);
-  $("total-debts").textContent = fmt(sum.debts);
-  $("total-payments").textContent = fmt(sum.payments);
-  $("employee-count").textContent = state.employees.length === 0
-    ? "لا يوجد موظفون بعد"
-    : plural(state.employees.length, "موظف واحد", "موظفان", "موظفين", "موظفاً");
-  const total = sum.debts + sum.payments;
-  $("hero-debt-bar").style.width = total ? `${(sum.debts / total) * 100}%` : "100%";
-  $("hero-pay-bar").style.width = total ? `${(sum.payments / total) * 100}%` : "0%";
-}
-
 function employeeRow(emp) {
-  const txs = transactionsForEmployee(state.transactions, emp.id);
-  const bal = summarizeTransactions(txs).balance;
-  const latest = [...txs].sort((a, b) => a.date.localeCompare(b.date)).pop();
-  const detail = txs.length
-    ? `${plural(txs.length, "حركة واحدة", "حركتان", "حركات", "حركة")} · آخر ${latest.type === "debt" ? "دين" : "تسديد"} ${shortDate(latest.date)}`
-    : "لا حركات بعد";
-  const cls = bal > 0 ? "cr" : bal < 0 ? "cg" : "";
+  const bal = summarizeTransactions(transactionsForEmployee(state.transactions, emp.id)).balance;
+  const cls = bal > 0 ? "cr" : bal < 0 ? "cg" : "mu";
+  const amt = bal < 0 ? `له ${fmt(Math.abs(bal))}` : fmt(bal);
   return `<button class="r emp-row" type="button" data-employee-id="${esc(emp.id)}">
-    <span class="emp-av" style="--avbg:${avatarColor(emp.name)}">${esc(initials(emp.name))}</span>
-    <span class="b"><span class="n">${esc(emp.name)}</span><span class="mu">${detail}</span></span>
-    <span class="v ${cls}">${fmt(Math.abs(bal))}<span class="lb">${bal > 0 ? "دين متبقٍ" : bal < 0 ? "رصيد له" : "لا ديون"}</span></span>
+    <span class="emp-name">${esc(emp.name)}</span>
+    <span class="emp-amt ${cls}">${amt} <i>د.ع</i></span>
   </button>`;
 }
 
@@ -345,23 +315,21 @@ function renderStatement() {
   balWrap.classList.toggle("cg", sum.balance < 0);
   $("statement-balance").textContent = fmt(Math.abs(sum.balance));
   $("statement-balance-label").textContent = sum.balance > 0 ? "المبلغ المتبقي عليه" : sum.balance < 0 ? "رصيد له (تسديد زائد)" : "الحساب مسدد بالكامل";
-  $("statement-debts").textContent = fmt(sum.debts);
-  $("statement-payments").textContent = fmt(sum.payments);
   $("statement-table-wrap").hidden = txs.length === 0;
   $("statement-empty").hidden = txs.length > 0;
   $("statement-rows").innerHTML = txs.map(t => {
     const isDebt = t.type === "debt";
+    const rb = balances.get(t.id);
     return `<tr>
-      <td class="dt">${shortDate(t.date)}<small>${weekday(t.date)}</small></td>
-      <td class="mt cr">${isDebt ? fmt(t.amount) : "—"}</td>
-      <td class="mt cg">${isDebt ? "—" : fmt(t.amount)}</td>
-      <td class="mt ${balances.get(t.id) > 0 ? "cr" : "cg"}">${fmt(balances.get(t.id))}</td>
+      <td class="dt"><b>${shortDate(t.date)}</b><small>${weekday(t.date)}</small></td>
+      <td><span class="tp ${isDebt ? "debt" : "pay"}">${isDebt ? "دين" : "تسديد"}</span></td>
+      <td class="mt ${isDebt ? "cr" : "cg"}">${isDebt ? "+" : "−"}${fmt(t.amount)}</td>
+      <td class="mt ${rb > 0 ? "cr" : rb < 0 ? "cg" : ""}">${fmt(rb)}</td>
     </tr>${t.note ? `<tr class="note-row"><td colspan="4">📝 ${esc(t.note)}</td></tr>` : ""}`;
   }).join("");
 }
 
 function renderAll() {
-  renderSummary();
   renderEmployees();
   renderActivity();
   renderStatement();
@@ -498,17 +466,14 @@ $("export-pdf").addEventListener("click", () => {
       <div class="ph">تاريخ الإصدار: ${describeDate(localDateString())}</div>
     </div>
     <div class="pr-sum">
-      <div><div class="l">مجموع الديون</div><div class="v" style="color:#c0392b">${fmt(sum.debts)} د.ع</div></div>
-      <div><div class="l">مجموع التسديدات</div><div class="v" style="color:#1e8e3e">${fmt(sum.payments)} د.ع</div></div>
-      <div><div class="l">المتبقي</div><div class="v">${fmt(Math.abs(sum.balance))} د.ع</div></div>
+      <div><div class="l">${sum.balance > 0 ? "المتبقي عليه" : sum.balance < 0 ? "رصيد له" : "الحساب مسدد بالكامل"}</div><div class="v" style="color:${sum.balance > 0 ? "#c0392b" : "#1e8e3e"}">${fmt(Math.abs(sum.balance))} د.ع</div></div>
     </div>
     <table class="pr-table">
-      <thead><tr><th>التاريخ</th><th>بيان</th><th>دين</th><th>تسديد</th><th>الرصيد</th></tr></thead>
+      <thead><tr><th>التاريخ</th><th>الحركة</th><th>المبلغ</th><th>الرصيد المتراكم</th></tr></thead>
       <tbody>${txs.map(t => `<tr>
-        <td>${describeDate(t.date)}</td>
+        <td>${shortDate(t.date)} · ${weekday(t.date)}</td>
         <td>${t.type === "debt" ? "دين" : "تسديد"}${t.note ? ` — ${esc(t.note)}` : ""}</td>
-        <td class="r">${t.type === "debt" ? fmt(t.amount) : "—"}</td>
-        <td class="g">${t.type === "payment" ? fmt(t.amount) : "—"}</td>
+        <td class="${t.type === "debt" ? "r" : "g"}">${t.type === "debt" ? "+" : "−"}${fmt(t.amount)}</td>
         <td>${fmt(balances.get(t.id))}</td>
       </tr>`).join("")}</tbody>
     </table>

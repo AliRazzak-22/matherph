@@ -15,27 +15,28 @@ test("complete employee debt workflow on a phone", async ({ page }, testInfo) =>
   await page.locator("#employee-name").fill("أحمد محمد");
   await page.locator("#employee-form button[type=submit]").click();
   await expect(page.locator(".emp-row")).toHaveCount(1);
-  await expect(page.locator("#employee-count")).toHaveText("موظف واحد");
+  await expect(page.locator(".emp-row .emp-name")).toHaveText("أحمد محمد");
 
   await page.locator(".emp-row").click();
   await expect(page.locator("#statement-sheet")).toHaveClass(/is-open/);
   await expect(page.locator("#statement-name")).toHaveText("أحمد محمد");
   await page.locator('[data-transaction="debt"]').click();
   await page.locator("#transaction-amount").fill("125000");
-  await expect(page.locator("#formatted-amount")).toContainText("١٢٥٬٠٠٠");
+  await expect(page.locator("#formatted-amount")).toContainText("125,000");
   await page.locator("#transaction-date").fill("2026-12-01");
   await page.locator("#transaction-note").fill("سلفة على الراتب");
   await expect(page.locator("#date-description")).toContainText("الثلاثاء");
   await page.locator("#transaction-form button[type=submit]").click();
-  await expect(page.locator("#statement-balance")).toHaveText("١٢٥٬٠٠٠");
+  await expect(page.locator("#statement-balance")).toHaveText("125,000");
 
   await page.locator('[data-transaction="payment"]').click();
   await page.locator("#transaction-amount").fill("٢٥٠٠٠");
   await page.locator("#transaction-note").fill("تسديد نقدي");
   await page.locator("#transaction-form button[type=submit]").click();
-  await expect(page.locator("#statement-balance")).toHaveText("١٠٠٬٠٠٠");
-  await expect(page.locator("#statement-debts")).toHaveText("١٢٥٬٠٠٠");
-  await expect(page.locator("#statement-payments")).toHaveText("٢٥٬٠٠٠");
+  await expect(page.locator("#statement-balance")).toHaveText("100,000");
+  await expect(page.locator("#statement-rows .tp.debt")).toHaveCount(1);
+  await expect(page.locator("#statement-rows .tp.pay")).toHaveCount(1);
+  await expect(page.locator("#statement-rows .dt b").first()).toHaveText("01/12/2026");
   await expect(page.locator("#statement-rows")).toContainText("سلفة على الراتب");
   await expect(page.locator("#statement-rows")).toContainText("تسديد نقدي");
 
@@ -52,7 +53,7 @@ test("complete employee debt workflow on a phone", async ({ page }, testInfo) =>
   await page.evaluate(() => { window.print = () => { window.__printCalled = true; }; });
   await page.locator("#export-pdf").click();
   await expect(page.locator("#print-report")).toContainText("صيدلية الأم");
-  await expect(page.locator("#print-report")).toContainText("١٠٠٬٠٠٠ د.ع");
+  await expect(page.locator("#print-report")).toContainText("100,000 د.ع");
   await page.waitForFunction(() => window.__printCalled === true);
   await page.emulateMedia({ media: "print" });
   await page.pdf({ path: `test-results/statement-${testInfo.project.name}.pdf`, format: "A4", printBackground: true });
@@ -62,7 +63,7 @@ test("complete employee debt workflow on a phone", async ({ page }, testInfo) =>
 
   await page.locator("#statement-back").click();
   await expect(page.locator("#statement-sheet")).not.toHaveClass(/is-open/);
-  await expect(page.locator("#total-balance")).toHaveText("١٠٠٬٠٠٠");
+  await expect(page.locator(".emp-row .emp-amt")).toContainText("100,000");
   await page.locator('[data-tab="1"]').click();
   await expect(page.locator(".activity-item")).toHaveCount(2);
   await page.locator('[data-filter="payment"]').click();
@@ -77,7 +78,7 @@ test("complete employee debt workflow on a phone", async ({ page }, testInfo) =>
   await expect(page.locator("#loader")).toBeHidden();
   await page.locator('[data-tab="0"]').click();
   await expect(page.locator(".emp-row")).toHaveCount(1);
-  await expect(page.locator("#total-balance")).toHaveText("١٠٠٬٠٠٠");
+  await expect(page.locator(".emp-row .emp-amt")).toContainText("100,000");
   await page.locator("#employee-search").fill("غير موجود");
   await expect(page.locator("#employees-list")).toContainText("لا نتائج مطابقة");
   await page.locator("#employee-search").fill("أحمد");
