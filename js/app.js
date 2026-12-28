@@ -530,6 +530,9 @@ const handlers = {
 
 (async function boot() {
   const t0 = performance.now();
+  if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+    navigator.serviceWorker.register("./sw.js", { scope: "./" }).catch(() => {});
+  }
   try {
     await store.start(handlers);
   } catch (err) {
