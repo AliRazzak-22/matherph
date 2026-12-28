@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
   <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
   <meta name="description" content="إدارة ديون وتسديدات موظفي صيدلية الأم بدقة وسهولة.">
@@ -18,8 +18,8 @@
 </head>
 <body>
   <div id="loader" role="status" aria-live="polite">
-    <div class="ld__mark" aria-hidden="true"><span class="sp"></span></div>
-    <p class="ld__brand">صيدلية الأم</p>
+    <div class="ld__mark" aria-hidden="true"><img src="./assets/logo.svg" alt="" width="86" height="86"></div>
+    <p class="ld__brand grad-word">صيدلية الأم</p>
     <p class="ld__title">دفتر ديون الموظفين</p>
     <p id="loader-status" class="ld__status">جاري تحميل الحسابات…</p>
   </div>
@@ -27,7 +27,10 @@
   <main id="app" hidden>
     <header class="lt">
       <div class="lt__id">
-        <h1>صيدلية الأم</h1>
+        <div class="brand">
+          <img class="brand__logo" src="./assets/logo.svg" alt="شعار صيدلية الأم" width="44" height="44">
+          <h1 class="brand__name grad-word">صيدلية الأم</h1>
+        </div>
         <div class="lt__meta"><span class="dot" id="conn-dot"></span><span class="sy" id="conn-text">جارٍ الربط…</span></div>
       </div>
       <button id="add-employee-button" class="lt__add" type="button" aria-label="إضافة موظف">
@@ -47,7 +50,7 @@
             <div class="k">إجمالي الديون الحالية</div>
             <div class="x cr"><span id="total-balance">٠</span> <span class="cur">د.ع</span></div>
             <div class="mu" id="employee-count">موظف واحد</div>
-            <div class="stb"><i id="hero-debt-bar" style="width:100%;background:var(--rd)"></i><i id="hero-pay-bar" style="width:0%;background:var(--gr)"></i></div>
+            <div class="stb"><i id="hero-debt-bar" style="width:100%"></i><i id="hero-pay-bar" style="width:0%"></i></div>
             <div class="ch"><span class="cr">دين <b id="total-debts">٠</b></span><span class="cg">تسديد <b id="total-payments">٠</b></span></div>
           </div>
 

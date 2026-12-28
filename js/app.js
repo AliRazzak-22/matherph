@@ -18,7 +18,12 @@ function plural(n, one, two, few, many) {
 }
 const fmt = n => formatAmount(n);
 
-const AVATAR_COLORS = ["#007aff", "#34c759", "#ff9500", "#af52de", "#ff3b30", "#5856d6", "#00c7be", "#ff2d55"];
+const AVATAR_COLORS = [
+  "linear-gradient(135deg,#0ec2a8,#22c1dd)", "linear-gradient(135deg,#3fd06a,#0ec2a8)",
+  "linear-gradient(135deg,#22c1dd,#5f7cf7)", "linear-gradient(135deg,#ff9500,#ff5e57)",
+  "linear-gradient(135deg,#8bf7cd,#0ec2a8)", "linear-gradient(135deg,#af52de,#22c1dd)",
+  "linear-gradient(135deg,#ff3b30,#ff9500)", "linear-gradient(135deg,#34c759,#22c1dd)"
+];
 const avatarColor = name => {
   let h = 0;
   for (const ch of name) h = (h * 31 + ch.codePointAt(0)) >>> 0;
@@ -48,8 +53,7 @@ let pos = 0;
 let drag = null;
 let suppressUntil = 0;
 
-const rbd = o => 1 - 1 / (o * 0.55 + 1);
-const clamp = x => x < 0 ? -rbd(-x) : x > N - 1 ? N - 1 + rbd(x - N + 1) : x;
+const clamp = x => Math.max(0, Math.min(N - 1, x));
 
 function paint(x) {
   pos = x;
@@ -124,6 +128,12 @@ BT.forEach((b, i) => b.addEventListener("click", () => {
   if (performance.now() < suppressUntil) return;
   go(i);
 }));
+
+/* zoom kill — iOS Safari gestures + Android pinch */
+document.addEventListener("gesturestart", e => e.preventDefault());
+document.addEventListener("gesturechange", e => e.preventDefault());
+document.addEventListener("gestureend", e => e.preventDefault());
+document.addEventListener("touchmove", e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
 
 /* ---------------- connection UI ---------------- */
 const connDot = $("conn-dot");

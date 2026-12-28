@@ -1,4 +1,4 @@
-const CACHE_NAME = "um-debts-shell-v3";
+const CACHE_NAME = "um-debts-shell-v4";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -9,6 +9,7 @@ const APP_SHELL = [
   "./js/firebase-config.js",
   "./manifest.webmanifest",
   "./assets/icon.svg",
+  "./assets/logo.svg",
   "./assets/icon-192.png",
   "./assets/icon-512.png"
 ];
