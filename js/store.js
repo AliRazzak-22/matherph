@@ -89,6 +89,8 @@ export class CloudStore {
     this.retryDelay = 4000;
     this.flushTimer = null;
     this.flushDelay = 3000;
+    this.watchTimer = null;
+    this.probing = false;
     this.inflight = new Set();
   }
 
@@ -114,7 +116,12 @@ export class CloudStore {
       this.retryDelay = 4000;
       this.retryNow();
     };
+    this.onOffline = () => this.degrade();
     window.addEventListener("online", this.onOnline);
+    window.addEventListener("offline", this.onOffline);
+    // The Firestore SDK swallows transient stream failures silently (it retries
+    // from cache), so a real connection label needs its own heartbeat probe.
+    this.watchTimer = setInterval(() => { this.probe(); }, 10000);
     return () => this.dispose();
   }
 
@@ -151,11 +158,15 @@ export class CloudStore {
       });
 
       const onCollection = (key, ref) => firestore.onSnapshot(ref, snapshot => {
+        // Only a snapshot with no cached gap and no pending local writes is a
+        // server-confirmed view — journal pruning/confirm must ignore the rest
+        // or rejected writes get silently dropped from the journal.
+        const serverState = !snapshot.metadata.isFromCache && !snapshot.metadata.hasPendingWrites;
         this[key] = normalize(snapshot);
-        this.pruneJournal();
+        if (serverState) this.pruneJournal();
         this.emitMerged();
         if (!this.confirmedDone) {
-          if (!snapshot.metadata.isFromCache) {
+          if (serverState) {
             this.serverSeen += 1;
             if (this.serverSeen >= 2) this.confirm();
           } else if (!this.journalOn) {
@@ -204,6 +215,35 @@ export class CloudStore {
     if (!this.confirmedDone || this.journalOn) { this.setState("local"); return; }
     const pending = this.local.data.employees.length + this.local.data.transactions.length;
     this.setState(pending ? "syncing" : "online");
+  }
+
+  degrade() {
+    if (!this.initOk) return;
+    if (this.state !== "online" && this.state !== "syncing") return;
+    this.confirmedDone = false;
+    this.serverSeen = 0;
+    this.journalOn = true;
+    this.emitMerged();
+    this.setState("local");
+    this.scheduleRetry();
+  }
+
+  async probe() {
+    if (!this.initOk || this.probing) return;
+    if (this.state !== "online" && this.state !== "syncing") return;
+    this.probing = true;
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = setTimeout(() => ctrl?.abort(), 7000);
+    try {
+      // Opaque response is fine — resolving at all means the network path to
+      // Firestore is alive; the SDK itself never surfaces transient drops.
+      await fetch(`https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/(default)/documents/employees`, { mode: "no-cors", cache: "no-store", signal: ctrl?.signal });
+    } catch {
+      this.degrade();
+    } finally {
+      clearTimeout(timer);
+      this.probing = false;
+    }
   }
 
   scheduleRetry() {
@@ -321,7 +361,9 @@ export class CloudStore {
   dispose() {
     clearTimeout(this.retryTimer);
     clearTimeout(this.flushTimer);
+    clearInterval(this.watchTimer);
     globalThis.window?.removeEventListener?.("online", this.onOnline);
+    globalThis.window?.removeEventListener?.("offline", this.onOffline);
     this.unsubscribers?.forEach(fn => fn());
     this.unsubscribers = null;
   }

@@ -71,3 +71,16 @@ test("journal entries already present on the server are pruned on snapshot", () 
   store.pruneJournal();
   assert.equal(store.local.data.employees.length, 0);
 });
+
+test("degrade flips a confirmed store into local journaling with no cloud pushes", async () => {
+  const { store, calls } = harness();
+  store.state = "online";
+  store.degrade();
+  assert.equal(store.journalOn, true);
+  assert.equal(store.confirmedDone, false);
+  assert.equal(store.state, "local");
+  await store.addTransaction({ employeeId: "e1", type: "payment", amount: 1000, date: "2026-12-28" });
+  assert.equal(store.local.data.transactions.length, 1);
+  assert.equal(calls.length, 0);
+  store.dispose();
+});
