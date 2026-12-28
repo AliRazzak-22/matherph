@@ -1,171 +1,353 @@
-import {
-  compareTransactionsAscending,
-  describeDate,
-  formatAmount,
-  initials,
-  localDateString,
-  parseAmount,
-  shortDate,
-  summarizeTransactions,
-  transactionsForEmployee,
-  weekday,
-  withRunningBalances
-} from "./accounting.js";
 import { createStore } from "./store.js";
+import {
+  parseAmount, formatAmount, summarizeTransactions, transactionsForEmployee,
+  withRunningBalances, compareTransactionsAscending, localDateString, describeDate,
+  shortDate, weekday, initials
+} from "./accounting.js";
 
-const $ = selector => document.querySelector(selector);
-const $$ = selector => [...document.querySelectorAll(selector)];
-const money = value => formatAmount(Math.abs(value));
+const $ = id => document.getElementById(id);
+const esc = value => String(value ?? "").replace(/[&<>"']/g, ch => ({
+  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+}[ch]));
+
+function plural(n, one, two, few, many) {
+  if (n === 1) return one;
+  if (n === 2) return two;
+  if (n % 100 >= 3 && n % 100 <= 10) return `${fmt(n)} ${few}`;
+  return `${fmt(n)} ${many}`;
+}
+const fmt = n => formatAmount(n);
+
+const AVATAR_COLORS = ["#007aff", "#34c759", "#ff9500", "#af52de", "#ff3b30", "#5856d6", "#00c7be", "#ff2d55"];
+const avatarColor = name => {
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  return AVATAR_COLORS[h % AVATAR_COLORS.length];
+};
+const normalizeName = v => String(v || "").trim().replace(/\s+/g, " ").toLowerCase();
 
 const state = {
   employees: [],
   transactions: [],
-  selectedEmployeeId: null,
-  transactionType: "debt",
-  activityFilter: "all",
-  activityLimit: 50,
-  statementLimit: 60,
-  activeTab: 0
+  filter: "all",
+  search: "",
+  employeeId: null,
+  txType: "debt"
 };
 
-const store = createStore();
-let toastTimer;
-let scrollFrame;
-let previousFocus;
+/* ---------------- swipe engine (reference physics) ---------------- */
+const VP = $("tabs-viewport");
+const TK = $("tabs-track");
+const IND = document.querySelector(".tb .ind");
+const BT = [...document.querySelectorAll(".tb button")];
+const PGS = [...document.querySelectorAll(".tab")];
+const N = PGS.length;
+const SLOT = 100; // track is one viewport wide; tabs overflow to the left in RTL, so one tab = 100% of track
+let cur = 0;
+let pos = 0;
+let drag = null;
+let suppressUntil = 0;
 
-function escapeHTML(value) {
-  return String(value ?? "").replace(/[&<>'"]/g, character => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;"
-  })[character]);
+const rbd = o => 1 - 1 / (o * 0.55 + 1);
+const clamp = x => x < 0 ? -rbd(-x) : x > N - 1 ? N - 1 + rbd(x - N + 1) : x;
+
+function paint(x) {
+  pos = x;
+  TK.style.transform = `translate3d(${clamp(x) * SLOT}%,0,0)`;
+  IND.style.transform = `translate3d(${-clamp(x) * 100}%,0,0)`;
 }
 
-function pluralEmployees(count) {
-  if (count === 1) return "موظف واحد";
-  if (count === 2) return "موظفان";
-  if (count >= 3 && count <= 10) return `${formatAmount(count)} موظفين`;
-  return `${formatAmount(count)} موظف`;
+let springRaf = 0;
+function go(target) {
+  target = Math.max(0, Math.min(N - 1, target));
+  cur = target;
+  BT.forEach((b, i) => b.classList.toggle("on", i === target));
+  PGS.forEach((p, i) => { p.classList.toggle("on", i === target); p.toggleAttribute("inert", i !== target); });
+  cancelAnimationFrame(springRaf);
+  const w = 15, damp = 0.82;
+  let d = pos - target, v = 0, last = performance.now();
+  if (Math.abs(d) < 0.001) { paint(target); return; }
+  (function step() {
+    const now = performance.now();
+    const dt = Math.min((now - last) / 1000, 0.034);
+    last = now;
+    const a = -(w * w) * d - 2 * w * damp * v;
+    v += a * dt;
+    d += v * dt;
+    if (Math.abs(d) < 0.0006 && Math.abs(v) < 0.012) { paint(target); return; }
+    paint(target + d);
+    springRaf = requestAnimationFrame(step);
+  })();
 }
 
-function pluralTransactions(count) {
-  if (count === 1) return "حركة واحدة";
-  if (count === 2) return "حركتان";
-  if (count >= 3 && count <= 10) return `${formatAmount(count)} حركات`;
-  return `${formatAmount(count)} حركة`;
+VP.addEventListener("touchstart", e => {
+  if (topSheet() || e.touches.length > 1) return;
+  const t = e.touches[0];
+  drag = { x: t.clientX, y: t.clientY, lk: 0, hs: [{ x: t.clientX, t: performance.now() }] };
+}, { passive: true });
+
+VP.addEventListener("touchmove", e => {
+  if (!drag) return;
+  const t = e.touches[0];
+  const dx = t.clientX - drag.x;
+  const dy = t.clientY - drag.y;
+  if (!drag.lk) {
+    if (Math.abs(dx) > 9 || Math.abs(dy) > 9) drag.lk = Math.abs(dx) > Math.abs(dy) ? 1 : 2;
+    if (drag.lk === 1) cancelAnimationFrame(springRaf);
+  }
+  if (drag.lk !== 1) return;
+  e.preventDefault();
+  drag.hs.push({ x: t.clientX, t: performance.now() });
+  if (drag.hs.length > 6) drag.hs.shift();
+  paint(cur + dx / VP.clientWidth);
+}, { passive: false });
+
+function endDrag() {
+  if (!drag) return;
+  const wasLock = drag.lk;
+  const hs = drag.hs;
+  drag = null;
+  if (wasLock !== 1) return;
+  const last = hs[hs.length - 1];
+  const first = hs.find(h => last.t - h.t <= 110) || hs[0];
+  const dt = last.t - first.t;
+  const v = dt > 0 ? (last.x - first.x) / dt : 0;
+  let target = Math.round(pos + v * 0.55);
+  target = Math.max(0, Math.min(N - 1, target));
+  suppressUntil = performance.now() + 350;
+  go(target);
+}
+VP.addEventListener("touchend", endDrag);
+VP.addEventListener("touchcancel", () => { drag = null; if (!topSheet()) go(cur); });
+
+BT.forEach((b, i) => b.addEventListener("click", () => {
+  if (performance.now() < suppressUntil) return;
+  go(i);
+}));
+
+/* ---------------- connection UI ---------------- */
+const connDot = $("conn-dot");
+const connText = $("conn-text");
+const banner = $("cloud-banner");
+const loaderStatus = $("loader-status");
+let storeMode = "cloud";
+
+function setConn(s) {
+  connDot.className = "dot" + (s === "online" ? " on" : s === "local" ? " off" : " sync");
+  const labels = { connecting: "جارٍ الربط…", online: "متصل", syncing: "مزامنة…", local: storeMode === "cloud" ? "دون اتصال" : "تجريبي" };
+  connText.textContent = labels[s] || labels.connecting;
+  const loader = $("loader");
+  if (loader && !loader.classList.contains("fd")) loaderStatus.textContent = labels[s] || labels.connecting;
+  if (!banner) return;
+  banner.hidden = !(storeMode === "cloud" && s === "local");
 }
 
-function employeeById(id) {
-  return state.employees.find(employee => employee.id === id);
-}
+$("cloud-retry").addEventListener("click", () => {
+  $("cloud-retry").disabled = true;
+  $("cloud-retry").textContent = "جارٍ…";
+  const done = () => {
+    $("cloud-retry").disabled = false;
+    $("cloud-retry").textContent = "إعادة المحاولة";
+  };
+  Promise.resolve(store.retryNow?.()).then(done, done);
+});
 
-function showToast(message) {
-  const toast = $("#toast");
+/* ---------------- toast ---------------- */
+const toastEl = $("toast");
+let toastTimer = 0;
+function toast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add("show");
   clearTimeout(toastTimer);
-  toast.textContent = message;
-  toast.classList.add("is-visible");
-  toastTimer = setTimeout(() => toast.classList.remove("is-visible"), 2800);
+  toastTimer = setTimeout(() => toastEl.classList.remove("show"), 2600);
+}
+
+/* ---------------- sheets ---------------- */
+const backdrop = $("sheet-backdrop");
+const sheetStack = [];
+let closingViaHistory = false;
+const topSheet = () => sheetStack[sheetStack.length - 1] || null;
+
+function showSheet(el) {
+  if (topSheet() === el) return;
+  sheetStack.push(el);
+  el.hidden = false;
+  el.style.transition = "";
+  el.style.transform = "";
+  requestAnimationFrame(() => {
+    el.classList.add("is-open");
+    backdrop.classList.add("show");
+  });
+}
+
+function closeSheetVisual(el) {
+  el.classList.remove("is-open");
+  el.style.transform = "";
+  el.style.transition = "";
+  setTimeout(() => { if (!el.classList.contains("is-open")) el.hidden = true; }, 420);
+}
+
+function hideSheet() {
+  const el = sheetStack.pop();
+  if (el) closeSheetVisual(el);
+  if (!sheetStack.length) backdrop.classList.remove("show");
+}
+
+function closeStatement() {
+  if (closingViaHistory) return;
+  if (history.state && history.state.sheet === "statement") {
+    closingViaHistory = true;
+    while (topSheet() && topSheet().id === "statement-sheet") hideSheet();
+    history.back();
+  } else {
+    while (topSheet() && topSheet().id === "statement-sheet") hideSheet();
+  }
+}
+
+window.addEventListener("popstate", () => {
+  closingViaHistory = false;
+  if (topSheet()?.id === "statement-sheet") hideSheet();
+});
+
+backdrop.addEventListener("click", () => {
+  if (topSheet()?.id === "statement-sheet") closeStatement();
+  else hideSheet();
+});
+
+document.querySelectorAll("[data-close-sheet]").forEach(b => b.addEventListener("click", hideSheet));
+document.addEventListener("keydown", e => { if (e.key === "Escape") { if (topSheet()?.id === "statement-sheet") closeStatement(); else hideSheet(); } });
+
+document.querySelectorAll(".sheet-hd").forEach(hd => {
+  const sh = hd.closest(".sheet");
+  let st = null;
+  hd.addEventListener("touchstart", e => {
+    if (e.touches.length > 1 || topSheet() !== sh) return;
+    st = { y: e.touches[0].clientY, dy: 0, hs: [{ y: e.touches[0].clientY, t: performance.now() }] };
+    sh.style.transition = "none";
+  }, { passive: true });
+  hd.addEventListener("touchmove", e => {
+    if (!st) return;
+    const y = e.touches[0].clientY;
+    st.dy = Math.max(0, y - st.y);
+    st.hs.push({ y, t: performance.now() });
+    if (st.hs.length > 6) st.hs.shift();
+    sh.style.transform = `translate(-50%,${st.dy}px)`;
+    if (st.dy > 4) e.preventDefault();
+  }, { passive: false });
+  const finish = () => {
+    if (!st) return;
+    sh.style.transition = "";
+    sh.style.transform = "";
+    const hs = st.hs;
+    const last = hs[hs.length - 1], first = hs.find(h => last.t - h.t <= 110) || hs[0];
+    const v = last.t > first.t ? (last.y - first.y) / (last.t - first.t) : 0;
+    const shouldClose = st.dy > 90 || v > 0.6;
+    const wasStatement = sh.id === "statement-sheet";
+    st = null;
+    if (shouldClose) { wasStatement ? closeStatement() : hideSheet(); }
+  };
+  hd.addEventListener("touchend", finish);
+  hd.addEventListener("touchcancel", finish);
+});
+
+/* ---------------- rendering ---------------- */
+const employeesList = $("employees-list");
+const activityList = $("activity-list");
+
+function balanceOf(id) {
+  return summarizeTransactions(transactionsForEmployee(state.transactions, id)).balance;
 }
 
 function renderSummary() {
-  const summaries = state.employees.map(employee => ({
-    employee,
-    ...summarizeTransactions(transactionsForEmployee(state.transactions, employee.id))
-  }));
-  const outstanding = summaries.reduce((total, item) => total + Math.max(item.balance, 0), 0);
-  const totals = summarizeTransactions(state.transactions);
+  const sum = summarizeTransactions(state.transactions);
+  $("total-balance").textContent = fmt(sum.balance);
+  $("total-debts").textContent = fmt(sum.debts);
+  $("total-payments").textContent = fmt(sum.payments);
+  $("employee-count").textContent = state.employees.length === 0
+    ? "لا يوجد موظفون بعد"
+    : plural(state.employees.length, "موظف واحد", "موظفان", "موظفين", "موظفاً");
+  const total = sum.debts + sum.payments;
+  $("hero-debt-bar").style.width = total ? `${(sum.debts / total) * 100}%` : "100%";
+  $("hero-pay-bar").style.width = total ? `${(sum.payments / total) * 100}%` : "0%";
+}
 
-  $("#total-balance").textContent = money(outstanding);
-  $("#total-debts").textContent = money(totals.debts);
-  $("#total-payments").textContent = money(totals.payments);
-  $("#employee-count").textContent = pluralEmployees(state.employees.length);
+function employeeRow(emp) {
+  const txs = transactionsForEmployee(state.transactions, emp.id);
+  const bal = summarizeTransactions(txs).balance;
+  const latest = [...txs].sort((a, b) => a.date.localeCompare(b.date)).pop();
+  const detail = txs.length
+    ? `${plural(txs.length, "حركة واحدة", "حركتان", "حركات", "حركة")} · آخر ${latest.type === "debt" ? "دين" : "تسديد"} ${shortDate(latest.date)}`
+    : "لا حركات بعد";
+  const cls = bal > 0 ? "cr" : bal < 0 ? "cg" : "";
+  return `<button class="r emp-row" type="button" data-employee-id="${esc(emp.id)}">
+    <span class="emp-av" style="--avbg:${avatarColor(emp.name)}">${esc(initials(emp.name))}</span>
+    <span class="b"><span class="n">${esc(emp.name)}</span><span class="mu">${detail}</span></span>
+    <span class="v ${cls}">${fmt(Math.abs(bal))}<span class="lb">${bal > 0 ? "دين متبقٍ" : bal < 0 ? "رصيد له" : "لا ديون"}</span></span>
+  </button>`;
 }
 
 function renderEmployees() {
-  const query = $("#employee-search").value.trim().toLocaleLowerCase("ar");
-  const employees = [...state.employees]
-    .filter(employee => employee.name.toLocaleLowerCase("ar").includes(query))
-    .sort((a, b) => a.name.localeCompare(b.name, "ar"));
-
-  $("#visible-count").textContent = `${formatAmount(employees.length)} حساب`;
-  $("#employees-empty").hidden = state.employees.length !== 0 || Boolean(query);
-
-  if (query && employees.length === 0) {
-    $("#employees-list").innerHTML = `<div class="empty-state empty-state--compact"><h2>لا يوجد اسم مطابق</h2><p>جرّب جزءاً آخر من اسم الموظف.</p></div>`;
-    return;
+  const q = normalizeName(state.search);
+  const all = [...state.employees].sort((a, b) => a.name.localeCompare(b.name, "ar"));
+  const list = q ? all.filter(e => normalizeName(e.name).includes(q)) : all;
+  employeesList.innerHTML = list.map(employeeRow).join("");
+  $("employees-empty").hidden = state.employees.length > 0;
+  if (state.employees.length && !list.length) {
+    employeesList.innerHTML = `<div class="r"><span class="b"><span class="mu">لا نتائج مطابقة لـ «${esc(state.search)}»</span></span></div>`;
   }
-
-  $("#employees-list").innerHTML = employees.map(employee => {
-    const transactions = transactionsForEmployee(state.transactions, employee.id);
-    const summary = summarizeTransactions(transactions);
-    const balanceClass = summary.balance > 0 ? "has-debt" : "is-clear";
-    const balanceLabel = summary.balance > 0 ? "عليه" : summary.balance < 0 ? "له رصيد" : "مسدد";
-    const detail = transactions.length ? pluralTransactions(transactions.length) : "لا توجد حركات";
-
-    return `<button class="employee-row" type="button" data-employee-id="${escapeHTML(employee.id)}" aria-label="فتح حساب ${escapeHTML(employee.name)}">
-      <span class="employee-avatar">${escapeHTML(initials(employee.name))}</span>
-      <span class="employee-info"><strong>${escapeHTML(employee.name)}</strong><small>${detail}</small></span>
-      <span class="employee-balance ${balanceClass}"><strong>${money(summary.balance)} <small>د.ع</small></strong><small>${balanceLabel}</small></span>
-      <svg class="employee-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
-    </button>`;
-  }).join("");
-}
-
-function activityIcon(type) {
-  return type === "debt"
-    ? `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>`
-    : `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>`;
+  $("visible-count").textContent = q ? `${fmt(list.length)} من ${fmt(all.length)}` : "";
+  employeesList.querySelectorAll(".emp-row").forEach(row => row.addEventListener("click", () => {
+    if (performance.now() < suppressUntil) return;
+    openStatement(row.dataset.employeeId);
+  }));
 }
 
 function renderActivity() {
-  const filtered = state.transactions
-    .filter(transaction => state.activityFilter === "all" || transaction.type === state.activityFilter)
-    .sort((a, b) => compareTransactionsAscending(b, a));
-  const visible = filtered.slice(0, state.activityLimit);
-  $("#activity-empty").hidden = filtered.length !== 0;
-
-  $("#activity-list").innerHTML = visible.map(transaction => {
-    const employee = employeeById(transaction.employeeId);
-    const typeLabel = transaction.type === "debt" ? "دين" : "تسديد";
-    return `<button class="activity-item" type="button" data-employee-id="${escapeHTML(transaction.employeeId)}" ${employee ? "" : "disabled"}>
-      <span class="activity-item__icon activity-item__icon--${transaction.type}">${activityIcon(transaction.type)}</span>
-      <span class="activity-item__info"><strong>${escapeHTML(employee?.name ?? "حساب غير موجود")}</strong><small>${escapeHTML(shortDate(transaction.date))} · ${escapeHTML(weekday(transaction.date))}</small></span>
-      <span class="activity-item__amount activity-item__amount--${transaction.type}"><strong>${transaction.type === "debt" ? "+" : "−"} ${money(transaction.amount)}</strong><small>${typeLabel} · د.ع</small></span>
-    </button>`;
-  }).join("") + (filtered.length > visible.length ? `<button class="button button--full" type="button" data-more-activity>عرض حركات أقدم</button>` : "");
+  const map = new Map(state.employees.map(e => [e.id, e.name]));
+  let txs = [...state.transactions].filter(t => map.has(t.employeeId));
+  if (state.filter !== "all") txs = txs.filter(t => t.type === state.filter);
+  txs.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0) || b.date.localeCompare(a.date));
+  txs = txs.slice(0, 40);
+  activityList.innerHTML = txs.map(t => {
+    const name = map.get(t.employeeId) || "موظف محذوف";
+    const isDebt = t.type === "debt";
+    return `<div class="r activity-item">
+      <span class="act-ic ${isDebt ? "debt" : "payment"}">${isDebt ? "↗" : "↘"}</span>
+      <span class="b"><span class="n">${esc(name)}</span><span class="mu">${isDebt ? "دين" : "تسديد"} · ${weekday(t.date)} ${shortDate(t.date)}${t.note ? ` — ${esc(t.note)}` : ""}</span></span>
+      <span class="v ${isDebt ? "cr" : "cg"}">${isDebt ? "+" : "−"}${fmt(t.amount)}<span class="lb">د.ع</span></span>
+    </div>`;
+  }).join("");
+  $("activity-empty").hidden = txs.length > 0;
 }
 
 function renderStatement() {
-  const employee = employeeById(state.selectedEmployeeId);
-  if (!employee) return;
-  const transactions = transactionsForEmployee(state.transactions, employee.id);
-  const summary = summarizeTransactions(transactions);
-  const balances = withRunningBalances(transactions);
-  const sorted = [...transactions].sort((a, b) => compareTransactionsAscending(b, a));
-  const visible = sorted.slice(0, state.statementLimit);
-
-  $("#statement-name").textContent = employee.name;
-  $("#statement-balance").textContent = money(summary.balance);
-  $("#statement-debts").textContent = money(summary.debts);
-  $("#statement-payments").textContent = money(summary.payments);
-  $("#statement-balance-label").textContent = summary.balance > 0 ? "المبلغ المتبقي على الموظف" : summary.balance < 0 ? "رصيد زائد لصالح الموظف" : "الحساب مسدد بالكامل";
-  $("#transaction-count").textContent = pluralTransactions(transactions.length);
-  $("#statement-empty").hidden = transactions.length !== 0;
-  $("#statement-table-wrap").hidden = transactions.length === 0;
-
-  $("#statement-rows").innerHTML = visible.map(transaction => {
-    const balance = balances.get(transaction.id) ?? 0;
-    const row = `<tr>
-      <td class="date-cell"><strong>${escapeHTML(shortDate(transaction.date))}</strong><small>${escapeHTML(weekday(transaction.date))}</small></td>
-      <td>${transaction.type === "debt" ? money(transaction.amount) : "—"}</td>
-      <td>${transaction.type === "payment" ? money(transaction.amount) : "—"}</td>
-      <td>${money(balance)}</td>
-    </tr>`;
-    const note = transaction.note?.trim()
-      ? `<tr class="note-row"><td colspan="4"><span>${escapeHTML(transaction.note)}</span></td></tr>`
-      : "";
-    return row + note;
-  }).join("") + (sorted.length > visible.length
-    ? `<tr><td colspan="4"><button class="button button--full" type="button" data-more-statement>عرض حركات أقدم</button></td></tr>`
-    : "");
+  if (state.employeeId === null) return;
+  const emp = state.employees.find(e => e.id === state.employeeId);
+  if (!emp) { closeStatement(); return; }
+  const txs = transactionsForEmployee(state.transactions, emp.id)
+    .sort(compareTransactionsAscending);
+  const sum = summarizeTransactions(txs);
+  const balances = withRunningBalances(txs);
+  $("statement-name").textContent = emp.name;
+  $("transaction-count").textContent = plural(txs.length, "حركة واحدة", "حركتان", "حركات", "حركة");
+  const balWrap = $("statement-balance-wrap");
+  balWrap.classList.toggle("cr", sum.balance > 0);
+  balWrap.classList.toggle("cg", sum.balance < 0);
+  $("statement-balance").textContent = fmt(Math.abs(sum.balance));
+  $("statement-balance-label").textContent = sum.balance > 0 ? "المبلغ المتبقي عليه" : sum.balance < 0 ? "رصيد له (تسديد زائد)" : "الحساب مسدد بالكامل";
+  $("statement-debts").textContent = fmt(sum.debts);
+  $("statement-payments").textContent = fmt(sum.payments);
+  $("statement-table-wrap").hidden = txs.length === 0;
+  $("statement-empty").hidden = txs.length > 0;
+  $("statement-rows").innerHTML = txs.map(t => {
+    const isDebt = t.type === "debt";
+    return `<tr>
+      <td class="dt">${shortDate(t.date)}<small>${weekday(t.date)}</small></td>
+      <td class="mt cr">${isDebt ? fmt(t.amount) : "—"}</td>
+      <td class="mt cg">${isDebt ? "—" : fmt(t.amount)}</td>
+      <td class="mt ${balances.get(t.id) > 0 ? "cr" : "cg"}">${fmt(balances.get(t.id))}</td>
+    </tr>${t.note ? `<tr class="note-row"><td colspan="4">📝 ${esc(t.note)}</td></tr>` : ""}`;
+  }).join("");
 }
 
 function renderAll() {
@@ -175,278 +357,181 @@ function renderAll() {
   renderStatement();
 }
 
-function selectTab(index, smooth = true) {
-  state.activeTab = index;
-  const viewport = $("#tabs-viewport");
-  viewport.scrollTo({ left: index * viewport.clientWidth, behavior: smooth ? "smooth" : "instant" });
-  $$("[data-tab]").forEach(button => {
-    const active = Number(button.dataset.tab) === index;
-    button.classList.toggle("is-active", active);
-    if (active) button.setAttribute("aria-current", "page");
-    else button.removeAttribute("aria-current");
-  });
-}
-
-function openStatement(employeeId) {
-  if (!employeeById(employeeId)) return;
-  closeSheets();
-  state.selectedEmployeeId = employeeId;
-  state.statementLimit = 60;
+/* ---------------- statement open ---------------- */
+function openStatement(id) {
+  state.employeeId = id;
+  showSheet($("statement-sheet"));
   renderStatement();
-  $("#main-view").hidden = true;
-  $("#statement-view").hidden = false;
-  $("#statement-view .statement-scroll").scrollTop = 0;
-  history.pushState({ statement: employeeId }, "", `#employee=${encodeURIComponent(employeeId)}`);
+  try { history.pushState({ sheet: "statement" }, ""); } catch { /* file:// */ }
 }
+$("statement-back").addEventListener("click", closeStatement);
 
-function closeStatement(fromHistory = false) {
-  if ($("#statement-view").hidden) return;
-  closeSheets();
-  $("#statement-view").hidden = true;
-  $("#main-view").hidden = false;
-  state.selectedEmployeeId = null;
-  if (!fromHistory && history.state?.statement) history.back();
-  else history.replaceState(null, "", location.pathname + location.search);
+/* ---------------- employee form ---------------- */
+const employeeSheet = $("employee-sheet");
+const employeeName = $("employee-name");
+const employeeError = $("employee-error");
+
+function openEmployeeForm() {
+  employeeName.value = "";
+  employeeError.textContent = "";
+  showSheet(employeeSheet);
+  setTimeout(() => employeeName.focus(), 380);
 }
+$("add-employee-button").addEventListener("click", openEmployeeForm);
+document.querySelectorAll('[data-action="add-employee"]').forEach(b => b.addEventListener("click", openEmployeeForm));
 
-function openSheet(sheet) {
-  closeSheets();
-  previousFocus = document.activeElement;
-  $("#sheet-backdrop").hidden = false;
-  sheet.hidden = false;
-  setTimeout(() => sheet.querySelector("input")?.focus(), 120);
-}
-
-function closeSheets() {
-  $("#sheet-backdrop").hidden = true;
-  $("#employee-sheet").hidden = true;
-  $("#transaction-sheet").hidden = true;
-  $("#employee-error").textContent = "";
-  $("#transaction-error").textContent = "";
-  previousFocus?.focus?.({ preventScroll: true });
-}
-
-function openEmployeeSheet() {
-  $("#employee-form").reset();
-  openSheet($("#employee-sheet"));
-}
-
-function updateTransactionType(type) {
-  state.transactionType = type;
-  $$("[data-type]").forEach(button => button.classList.toggle("is-active", button.dataset.type === type));
-  $("#transaction-sheet-title").textContent = type === "debt" ? "إضافة دين" : "إضافة تسديد";
-  const saveButton = $("#save-transaction");
-  saveButton.textContent = type === "debt" ? "حفظ الدين" : "حفظ التسديد";
-  saveButton.className = `button button--full ${type === "debt" ? "button--debt" : "button--payment"}`;
-}
-
-function openTransactionSheet(type) {
-  const employee = employeeById(state.selectedEmployeeId);
-  if (!employee) return;
-  $("#transaction-form").reset();
-  $("#transaction-employee-name").textContent = employee.name;
-  $("#transaction-date").value = localDateString();
-  $("#date-description").textContent = describeDate(localDateString());
-  $("#formatted-amount").textContent = "أدخل مبلغاً صحيحاً أكبر من صفر";
-  updateTransactionType(type);
-  openSheet($("#transaction-sheet"));
-  setTimeout(() => $("#transaction-amount").focus(), 120);
-}
-
-async function saveEmployee(event) {
-  event.preventDefault();
-  const input = $("#employee-name");
-  const name = input.value.trim().replace(/\s+/g, " ");
-  if (name.length < 2) {
-    $("#employee-error").textContent = "اكتب اسم الموظف بشكل صحيح.";
+$("employee-form").addEventListener("submit", async e => {
+  e.preventDefault();
+  const name = employeeName.value.trim().replace(/\s+/g, " ");
+  if (name.length < 2) { employeeError.textContent = "اكتب اسماً واضحاً (حرفان على الأقل)"; return; }
+  if (state.employees.some(emp => normalizeName(emp.name) === normalizeName(name))) {
+    employeeError.textContent = "يوجد موظف بنفس الاسم — اختر اسماً مختلفاً";
     return;
   }
-  if (state.employees.some(employee => employee.name.trim().toLocaleLowerCase("ar") === name.toLocaleLowerCase("ar"))) {
-    $("#employee-error").textContent = "هذا الموظف لديه حساب مسبقاً.";
-    return;
-  }
+  employeeError.textContent = "";
+  await store.addEmployee(name);
+  hideSheet();
+  toast("تمت إضافة الموظف");
+});
 
-  const submit = event.submitter;
-  submit.disabled = true;
-  try {
-    await store.addEmployee(name);
-    closeSheets();
-    selectTab(0);
-    showToast("تم حفظ حساب الموظف");
-  } catch {
-    $("#employee-error").textContent = "تعذر الحفظ. تحقق من الاتصال ثم حاول مجدداً.";
-  } finally {
-    submit.disabled = false;
-  }
+/* ---------------- transaction form ---------------- */
+const txSheet = $("transaction-sheet");
+const amountInput = $("transaction-amount");
+const formattedAmount = $("formatted-amount");
+const dateInput = $("transaction-date");
+const dateDescription = $("date-description");
+const noteInput = $("transaction-note");
+const txError = $("transaction-error");
+const saveBtn = $("save-transaction");
+const txTitle = $("transaction-sheet-title");
+
+function setType(type) {
+  state.txType = type;
+  txSheet.querySelectorAll("[data-type]").forEach(b => b.classList.toggle("on", b.dataset.type === type));
+  txTitle.textContent = type === "debt" ? "إضافة دين" : "تسجيل تسديد";
+  saveBtn.textContent = type === "debt" ? "حفظ الدين" : "حفظ التسديد";
 }
 
-async function saveTransaction(event) {
-  event.preventDefault();
-  const amount = parseAmount($("#transaction-amount").value);
-  const date = $("#transaction-date").value;
-  if (!amount) {
-    $("#transaction-error").textContent = "أدخل مبلغاً صحيحاً أكبر من صفر وبدون كسور.";
-    return;
-  }
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-    $("#transaction-error").textContent = "اختر تاريخ الحركة.";
-    return;
-  }
+document.querySelectorAll("[data-type]").forEach(b => b.addEventListener("click", () => setType(b.dataset.type)));
 
-  const submit = event.submitter;
-  submit.disabled = true;
+function refreshAmount() {
+  const n = parseAmount(amountInput.value);
+  formattedAmount.textContent = n ? `${fmt(n)} دينار` : "أدخل مبلغاً صحيحاً أكبر من صفر";
+}
+amountInput.addEventListener("input", refreshAmount);
+
+function refreshDate() {
+  dateDescription.textContent = dateInput.value ? describeDate(dateInput.value) : "";
+}
+dateInput.addEventListener("change", refreshDate);
+dateInput.addEventListener("input", refreshDate);
+
+document.querySelectorAll("[data-transaction]").forEach(b => b.addEventListener("click", () => {
+  if (state.employeeId === null) return;
+  setType(b.dataset.transaction);
+  amountInput.value = "";
+  noteInput.value = "";
+  txError.textContent = "";
+  dateInput.value = localDateString();
+  refreshDate();
+  refreshAmount();
+  const emp = state.employees.find(e => e.id === state.employeeId);
+  $("transaction-employee-name").textContent = emp ? `الحساب: ${emp.name}` : "";
+  showSheet(txSheet);
+  setTimeout(() => amountInput.focus(), 380);
+}));
+
+$("transaction-form").addEventListener("submit", async e => {
+  e.preventDefault();
+  const amount = parseAmount(amountInput.value);
+  if (!amount) { txError.textContent = "أدخل مبلغاً صحيحاً أكبر من صفر"; return; }
+  if (!dateInput.value) { txError.textContent = "اختر التاريخ"; return; }
+  if (state.employeeId === null) { txError.textContent = "لم يتم تحديد الموظف"; return; }
+  txError.textContent = "";
+  saveBtn.disabled = true;
   try {
     await store.addTransaction({
-      employeeId: state.selectedEmployeeId,
-      type: state.transactionType,
+      employeeId: state.employeeId,
+      type: state.txType,
       amount,
-      date,
-      note: $("#transaction-note").value.trim()
+      date: dateInput.value,
+      note: noteInput.value.trim() || undefined
     });
-    closeSheets();
-    showToast("تم حفظ الحركة");
-  } catch {
-    $("#transaction-error").textContent = "تعذر الحفظ. تحقق من الاتصال ثم حاول مجدداً.";
   } finally {
-    submit.disabled = false;
+    saveBtn.disabled = false;
   }
-}
+  hideSheet();
+  toast(state.txType === "debt" ? "تم تسجيل الدين" : "تم تسجيل التسديد");
+});
 
-function exportStatement() {
-  const employee = employeeById(state.selectedEmployeeId);
-  if (!employee) return;
-  const transactions = transactionsForEmployee(state.transactions, employee.id).sort(compareTransactionsAscending);
-  if (!transactions.length) {
-    showToast("أضف حركة واحدة على الأقل قبل تصدير كشف الحساب.");
-    return;
-  }
-  const summary = summarizeTransactions(transactions);
-  const balances = withRunningBalances(transactions);
-  const rows = transactions.map(transaction => `<tr>
-    <td>${escapeHTML(shortDate(transaction.date))}<br><small>${escapeHTML(weekday(transaction.date))}</small>${transaction.note ? `<span class="print-note">${escapeHTML(transaction.note)}</span>` : ""}</td>
-    <td class="print-debt">${transaction.type === "debt" ? money(transaction.amount) : "—"}</td>
-    <td class="print-payment">${transaction.type === "payment" ? money(transaction.amount) : "—"}</td>
-    <td>${money(balances.get(transaction.id) ?? 0)}</td>
-  </tr>`).join("");
+/* ---------------- filters + search ---------------- */
+document.querySelectorAll(".g-seg [data-filter]").forEach(b => b.addEventListener("click", () => {
+  state.filter = b.dataset.filter;
+  document.querySelectorAll(".g-seg [data-filter]").forEach(x => x.classList.toggle("on", x === b));
+  renderActivity();
+}));
+$("employee-search").addEventListener("input", e => {
+  state.search = e.target.value;
+  renderEmployees();
+});
 
-  $("#print-report").innerHTML = `<header class="print-header">
-    <div><h1>صيدلية الأم</h1><p>كشف حساب ديون الموظفين</p></div><span class="print-logo">+</span>
-  </header>
-  <section class="print-employee"><div><h2>${escapeHTML(employee.name)}</h2><p>تاريخ إصدار الكشف: ${escapeHTML(describeDate(localDateString()))}</p></div><div class="print-balance">الرصيد المتبقي <strong>${money(summary.balance)} د.ع</strong></div></section>
-  <table><thead><tr><th>التاريخ والملاحظة</th><th>دين (د.ع)</th><th>تسديد (د.ع)</th><th>الرصيد (د.ع)</th></tr></thead><tbody>${rows}</tbody></table>
-  <footer class="print-footer"><span>مجموع الدين: ${money(summary.debts)} د.ع</span><span>مجموع التسديد: ${money(summary.payments)} د.ع</span></footer>`;
-  document.title = `كشف حساب ${employee.name} - صيدلية الأم`;
-  requestAnimationFrame(() => window.print());
-}
+/* ---------------- PDF export ---------------- */
+$("export-pdf").addEventListener("click", () => {
+  const emp = state.employees.find(e => e.id === state.employeeId);
+  if (!emp) return;
+  const txs = transactionsForEmployee(state.transactions, emp.id).sort(compareTransactionsAscending);
+  const balances = withRunningBalances(txs);
+  const sum = summarizeTransactions(txs);
+  $("print-report").innerHTML = `
+    <div class="pr-head">
+      <div><h1>صيدلية الأم</h1><div class="ph">كشف حساب موظف — ${esc(emp.name)}</div></div>
+      <div class="ph">تاريخ الإصدار: ${describeDate(localDateString())}</div>
+    </div>
+    <div class="pr-sum">
+      <div><div class="l">مجموع الديون</div><div class="v" style="color:#c0392b">${fmt(sum.debts)} د.ع</div></div>
+      <div><div class="l">مجموع التسديدات</div><div class="v" style="color:#1e8e3e">${fmt(sum.payments)} د.ع</div></div>
+      <div><div class="l">المتبقي</div><div class="v">${fmt(Math.abs(sum.balance))} د.ع</div></div>
+    </div>
+    <table class="pr-table">
+      <thead><tr><th>التاريخ</th><th>بيان</th><th>دين</th><th>تسديد</th><th>الرصيد</th></tr></thead>
+      <tbody>${txs.map(t => `<tr>
+        <td>${describeDate(t.date)}</td>
+        <td>${t.type === "debt" ? "دين" : "تسديد"}${t.note ? ` — ${esc(t.note)}` : ""}</td>
+        <td class="r">${t.type === "debt" ? fmt(t.amount) : "—"}</td>
+        <td class="g">${t.type === "payment" ? fmt(t.amount) : "—"}</td>
+        <td>${fmt(balances.get(t.id))}</td>
+      </tr>`).join("")}</tbody>
+    </table>
+    <div class="pr-foot"><span>صيدلية الأم — ديون الموظفين</span><span>التوقيع: _________</span></div>`;
+  window.print();
+});
 
-function bindEvents() {
-  $("#add-employee-button").addEventListener("click", openEmployeeSheet);
-  $("[data-action='add-employee']").addEventListener("click", openEmployeeSheet);
-  $("#employee-form").addEventListener("submit", saveEmployee);
-  $("#transaction-form").addEventListener("submit", saveTransaction);
-  $("#employee-search").addEventListener("input", renderEmployees);
-  $("#statement-back").addEventListener("click", () => closeStatement());
-  $("#export-pdf").addEventListener("click", exportStatement);
-  $("#sheet-backdrop").addEventListener("click", closeSheets);
-  $$("[data-close-sheet]").forEach(button => button.addEventListener("click", closeSheets));
-  $$("[data-transaction]").forEach(button => button.addEventListener("click", () => openTransactionSheet(button.dataset.transaction)));
-  $$("[data-type]").forEach(button => button.addEventListener("click", () => updateTransactionType(button.dataset.type)));
-  $$("[data-tab]").forEach(button => button.addEventListener("click", () => selectTab(Number(button.dataset.tab))));
+/* ---------------- boot ---------------- */
+const store = createStore();
+storeMode = store.mode;
 
-  $$("[data-filter]").forEach(button => button.addEventListener("click", () => {
-    state.activityFilter = button.dataset.filter;
-    state.activityLimit = 50;
-    $$("[data-filter]").forEach(item => item.classList.toggle("is-active", item === button));
-    renderActivity();
-  }));
+const handlers = {
+  onEmployees(list) { state.employees = list; renderAll(); },
+  onTransactions(list) { state.transactions = list; renderAll(); },
+  onState(s) { setConn(s); },
+  onNotice(msg) { toast(msg); },
+  onError(err) { console.error(err); toast("حدث خطأ في الاتصال — سيُعاد المحاولة تلقائياً"); }
+};
 
-  $("#employees-list").addEventListener("click", event => {
-    const row = event.target.closest("[data-employee-id]");
-    if (row) openStatement(row.dataset.employeeId);
-  });
-  $("#activity-list").addEventListener("click", event => {
-    if (event.target.closest("[data-more-activity]")) {
-      state.activityLimit += 50;
-      renderActivity();
-      return;
-    }
-    const row = event.target.closest("[data-employee-id]");
-    if (row) openStatement(row.dataset.employeeId);
-  });
-  $("#statement-rows").addEventListener("click", event => {
-    if (event.target.closest("[data-more-statement]")) {
-      state.statementLimit += 60;
-      renderStatement();
-    }
-  });
-
-  $("#transaction-amount").addEventListener("input", event => {
-    const amount = parseAmount(event.target.value);
-    $("#formatted-amount").textContent = amount ? `${formatAmount(amount)} دينار عراقي` : "أدخل مبلغاً صحيحاً أكبر من صفر";
-    $("#transaction-error").textContent = "";
-  });
-  $("#transaction-date").addEventListener("change", event => {
-    $("#date-description").textContent = describeDate(event.target.value);
-  });
-
-  $("#tabs-viewport").addEventListener("scroll", event => {
-    if (scrollFrame) return;
-    scrollFrame = requestAnimationFrame(() => {
-      const viewport = event.target;
-      const index = Math.round(viewport.scrollLeft / viewport.clientWidth);
-      if (index !== state.activeTab) selectTab(index, false);
-      scrollFrame = null;
-    });
-  }, { passive: true });
-
-  window.addEventListener("popstate", () => closeStatement(true));
-  window.addEventListener("afterprint", () => { document.title = "ديون موظفين صيدلية الأم"; });
-  document.addEventListener("keydown", event => {
-    if (event.key === "Escape") closeSheets();
-  });
-  const updateNetworkStatus = () => {
-    const status = $("#sync-status");
-    status.classList.toggle("is-offline", !navigator.onLine);
-    status.title = navigator.onLine ? (store.mode === "cloud" ? "الحفظ السحابي مفعّل" : "وضع المعاينة على هذا الجهاز") : "لا يوجد اتصال حالياً";
-  };
-  window.addEventListener("online", updateNetworkStatus);
-  window.addEventListener("offline", updateNetworkStatus);
-}
-
-async function start() {
-  bindEvents();
-  const status = $("#sync-status");
-  status.classList.toggle("is-cloud", store.mode === "cloud");
-  status.title = store.mode === "cloud" ? "الحفظ السحابي مفعّل" : "وضع المعاينة على هذا الجهاز";
-  $("#loader-status").textContent = store.mode === "cloud" ? "جاري تحميل الحسابات من السحابة…" : "جاري تجهيز دفتر الحسابات…";
-
+(async function boot() {
+  const t0 = performance.now();
   try {
-    await store.start({
-      onEmployees(employees) {
-        state.employees = employees;
-        renderAll();
-      },
-      onTransactions(transactions) {
-        state.transactions = transactions;
-        renderAll();
-      },
-      onError() {
-        showToast("تعذر الاتصال بقاعدة البيانات.");
-      }
-    });
-    $("#app").hidden = false;
-    selectTab(0, false);
-    $("#loader").classList.add("is-leaving");
-    setTimeout(() => { $("#loader").hidden = true; }, 300);
-    if (store.mode === "local") {
-      setTimeout(() => showToast("وضع المعاينة: تُحفظ البيانات على هذا الجهاز حتى ربط فايربيس."), 500);
-    }
-    if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
-      navigator.serviceWorker.register("./sw.js").catch(() => {});
-    }
-  } catch {
-    $("#loader-status").textContent = "تعذر فتح قاعدة البيانات. راجع إعدادات فايربيس والاتصال ثم أعد فتح التطبيق.";
+    await store.start(handlers);
+  } catch (err) {
+    console.error(err);
+    setConn("local");
   }
-}
-
-start();
+  const wait = Math.max(0, 650 - (performance.now() - t0));
+  setTimeout(() => {
+    $("app").hidden = false;
+    const loader = $("loader");
+    setTimeout(() => { loader.classList.add("fd"); setTimeout(() => loader.remove(), 400); }, 120);
+    PGS.forEach((p, i) => p.toggleAttribute("inert", i !== cur));
+    paint(cur);
+  }, wait);
+})();

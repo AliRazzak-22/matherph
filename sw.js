@@ -1,4 +1,4 @@
-const CACHE_NAME = "um-debts-shell-v2";
+const CACHE_NAME = "um-debts-shell-v3";
 const APP_SHELL = [
   "./",
   "./index.html",

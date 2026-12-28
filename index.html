@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
-  <meta name="theme-color" content="#123c36">
+  <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
   <meta name="description" content="إدارة ديون وتسديدات موظفي صيدلية الأم بدقة وسهولة.">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -12,212 +13,156 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./assets/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="./assets/icon-192.png">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Kufi+Arabic:wght@500;600;700&family=Noto+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./css/styles.css">
   <title>ديون موظفين صيدلية الأم</title>
 </head>
 <body>
-  <div id="loader" class="loader" role="status" aria-live="polite">
-    <div class="loader__mark" aria-hidden="true">
-      <svg viewBox="0 0 64 64"><path d="M25 8h14v17h17v14H39v17H25V39H8V25h17V25Z"/></svg>
-    </div>
-    <p class="loader__brand">صيدلية الأم</p>
-    <p class="loader__title">دفتر ديون الموظفين</p>
-    <div class="loader__line"><span></span></div>
-    <p id="loader-status" class="loader__status">جاري تجهيز الحسابات…</p>
+  <div id="loader" role="status" aria-live="polite">
+    <div class="ld__mark" aria-hidden="true"><span class="sp"></span></div>
+    <p class="ld__brand">صيدلية الأم</p>
+    <p class="ld__title">دفتر ديون الموظفين</p>
+    <p id="loader-status" class="ld__status">جاري تحميل الحسابات…</p>
   </div>
 
-  <main id="app" class="app" hidden>
-    <section id="main-view" class="main-view" aria-label="التطبيق">
-      <header class="topbar">
-        <div class="brand">
-          <span class="brand__mark" aria-hidden="true">
-            <svg viewBox="0 0 48 48"><path d="M19 5h10v14h14v10H29v14H19V29H5V19h14V5Z"/></svg>
-          </span>
-          <span>
-            <strong>صيدلية الأم</strong>
-            <small>ديون الموظفين</small>
-          </span>
-        </div>
-        <div class="topbar__actions">
-          <span id="sync-status" class="sync-status" title="حالة الحفظ"></span>
-          <button id="add-employee-button" class="icon-button" type="button" aria-label="إضافة موظف">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-          </button>
-        </div>
-      </header>
-
-      <div id="tabs-viewport" class="tabs-viewport" dir="ltr">
-        <div id="tabs-track" class="tabs-track">
-          <section id="accounts-page" class="tab-page" dir="rtl" aria-label="الحسابات">
-            <div class="page-content">
-              <section class="balance-hero" aria-labelledby="total-label">
-                <div class="balance-hero__top">
-                  <span id="total-label">إجمالي الديون الحالية</span>
-                  <span id="employee-count" class="hero-count">0 موظف</span>
-                </div>
-                <div class="balance-hero__amount">
-                  <strong id="total-balance">0</strong>
-                  <span>د.ع</span>
-                </div>
-                <div class="balance-hero__footer">
-                  <span><i class="status-dot status-dot--debt"></i><b id="total-debts">0</b> دين</span>
-                  <span><i class="status-dot status-dot--payment"></i><b id="total-payments">0</b> تسديد</span>
-                </div>
-                <svg class="balance-hero__watermark" viewBox="0 0 120 120" aria-hidden="true"><path d="M45 5h30v40h40v30H75v40H45V75H5V45h40V5Z"/></svg>
-              </section>
-
-              <label class="search-box">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
-                <input id="employee-search" type="search" placeholder="ابحث عن موظف…" autocomplete="off">
-              </label>
-
-              <div class="section-heading">
-                <h1>حسابات الموظفين</h1>
-                <span id="visible-count">0 حساب</span>
-              </div>
-              <div id="employees-list" class="employees-list" aria-live="polite"></div>
-              <div id="employees-empty" class="empty-state" hidden>
-                <span class="empty-state__icon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM19 8v6M16 11h6"/></svg>
-                </span>
-                <h2>ابدأ بإضافة أول موظف</h2>
-                <p>سيظهر هنا اسمه ومجموع ما عليه من ديون.</p>
-                <button class="button button--primary" type="button" data-action="add-employee">إضافة موظف</button>
-              </div>
-            </div>
-          </section>
-
-          <section id="activity-page" class="tab-page" dir="rtl" aria-label="آخر الحركات">
-            <div class="page-content">
-              <div class="page-title-row">
-                <div>
-                  <h1>آخر الحركات</h1>
-                  <p>كل الديون والتسديدات في مكان واحد</p>
-                </div>
-              </div>
-              <div class="segmented activity-filter" role="group" aria-label="تصفية الحركات">
-                <button class="is-active" type="button" data-filter="all">الكل</button>
-                <button type="button" data-filter="debt">الديون</button>
-                <button type="button" data-filter="payment">التسديدات</button>
-              </div>
-              <div id="activity-list" class="activity-list"></div>
-              <div id="activity-empty" class="empty-state" hidden>
-                <span class="empty-state__icon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24"><path d="M3 3v5h5M3.5 8A9 9 0 1 1 3 15M12 7v5l3 2"/></svg>
-                </span>
-                <h2>لا توجد حركات بعد</h2>
-                <p>افتح حساب موظف لإضافة أول دين أو تسديد.</p>
-              </div>
-            </div>
-          </section>
-        </div>
+  <main id="app" hidden>
+    <header class="lt">
+      <div class="lt__id">
+        <h1>صيدلية الأم</h1>
+        <div class="lt__meta"><span class="dot" id="conn-dot"></span><span class="sy" id="conn-text">جارٍ الربط…</span></div>
       </div>
+      <button id="add-employee-button" class="lt__add" type="button" aria-label="إضافة موظف">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
+    </header>
 
-      <nav class="bottom-nav" aria-label="التنقل الرئيسي">
-        <button class="bottom-nav__item is-active" type="button" data-tab="0" aria-current="page">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M8.5 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM17 11l2 2 4-5"/></svg>
-          <span>الحسابات</span>
-        </button>
-        <button class="bottom-nav__item" type="button" data-tab="1">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v5h5M3.5 8A9 9 0 1 1 3 15M12 7v5l3 2"/></svg>
-          <span>الحركات</span>
-        </button>
-      </nav>
-    </section>
+    <div id="cloud-banner" class="banner" hidden>
+      <span id="cloud-banner-text">لا يوجد اتصال بالسحابة — الحفظ على هذا الجهاز، وتتم المزامنة تلقائياً عند عودة الاتصال.</span>
+      <button id="cloud-retry" type="button">إعادة المحاولة</button>
+    </div>
 
-    <section id="statement-view" class="statement-view" hidden aria-label="كشف حساب الموظف">
-      <header class="statement-topbar">
-        <button id="statement-back" class="icon-button" type="button" aria-label="العودة إلى الحسابات">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
-        </button>
-        <div>
-          <h1 id="statement-name">كشف الحساب</h1>
-          <p>سجل الديون والتسديدات</p>
-        </div>
-        <button id="export-pdf" class="icon-button" type="button" aria-label="تصدير كشف الحساب PDF">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg>
-        </button>
-      </header>
-      <div class="statement-scroll">
-        <div class="page-content">
-          <section class="statement-summary">
-            <span>الرصيد المتبقي</span>
-            <div><strong id="statement-balance">0</strong><small>د.ع</small></div>
-            <p id="statement-balance-label">لا توجد ديون</p>
-            <div class="statement-summary__totals">
-              <span>مجموع الدين <b id="statement-debts">0</b></span>
-              <span>مجموع التسديد <b id="statement-payments">0</b></span>
-            </div>
-          </section>
-
-          <div class="statement-actions">
-            <button class="button button--debt" type="button" data-transaction="debt">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-              إضافة دين
-            </button>
-            <button class="button button--payment" type="button" data-transaction="payment">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>
-              تسديد
-            </button>
+    <div class="vp" id="tabs-viewport">
+      <div class="trk" id="tabs-track">
+        <section class="tab on" id="accounts-page" aria-label="الحسابات">
+          <div class="g hero">
+            <div class="k">إجمالي الديون الحالية</div>
+            <div class="x cr"><span id="total-balance">٠</span> <span class="cur">د.ع</span></div>
+            <div class="mu" id="employee-count">موظف واحد</div>
+            <div class="stb"><i id="hero-debt-bar" style="width:100%;background:var(--rd)"></i><i id="hero-pay-bar" style="width:0%;background:var(--gr)"></i></div>
+            <div class="ch"><span class="cr">دين <b id="total-debts">٠</b></span><span class="cg">تسديد <b id="total-payments">٠</b></span></div>
           </div>
 
-          <div class="statement-heading">
-            <h2>تفاصيل الحساب</h2>
-            <span id="transaction-count">0 حركة</span>
+          <input class="srch" id="employee-search" type="search" placeholder="ابحث عن موظف…" autocomplete="off">
+
+          <h2>حسابات الموظفين <span class="cnt mu" id="visible-count"></span></h2>
+          <div class="g" id="employees-list" aria-live="polite"></div>
+          <div id="employees-empty" class="empty" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM19 8v6M16 11h6"/></svg>
+            <div>ابدأ بإضافة أول موظف</div>
+            <p>سيظهر هنا اسمه ومجموع ما عليه من ديون.</p>
+            <button class="btn" type="button" data-action="add-employee">إضافة موظف</button>
           </div>
-          <div id="statement-table-wrap" class="statement-table-wrap" hidden>
-            <table class="statement-table">
-              <thead><tr><th>التاريخ</th><th>دين</th><th>تسديد</th><th>الرصيد</th></tr></thead>
-              <tbody id="statement-rows"></tbody>
-            </table>
+        </section>
+
+        <section class="tab" id="activity-page" aria-label="آخر الحركات">
+          <h2>آخر الحركات</h2>
+          <div class="seg g-seg" role="group" aria-label="تصفية الحركات">
+            <button class="on" type="button" data-filter="all">الكل</button>
+            <button type="button" data-filter="debt">الديون</button>
+            <button type="button" data-filter="payment">التسديدات</button>
           </div>
-          <div id="statement-empty" class="empty-state empty-state--compact">
-            <h2>الحساب فارغ</h2>
-            <p>أضف ديناً أو تسديداً ليظهر في كشف الحساب.</p>
+          <div class="g" id="activity-list"></div>
+          <div id="activity-empty" class="empty" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v5h5M3.5 8A9 9 0 1 1 3 15M12 7v5l3 2"/></svg>
+            <div>لا توجد حركات بعد</div>
+            <p>افتح حساب موظف لإضافة أول دين أو تسديد.</p>
           </div>
-        </div>
+        </section>
       </div>
-    </section>
+    </div>
+
+    <nav class="tb" aria-label="التنقل الرئيسي">
+      <i class="ind" aria-hidden="true"></i>
+      <button class="on" type="button" data-tab="0">الحسابات</button>
+      <button type="button" data-tab="1">الحركات</button>
+    </nav>
   </main>
 
-  <div id="sheet-backdrop" class="sheet-backdrop" hidden></div>
-  <section id="employee-sheet" class="bottom-sheet" role="dialog" aria-modal="true" aria-labelledby="employee-sheet-title" hidden>
-    <div class="sheet-handle" aria-hidden="true"></div>
-    <div class="sheet-header">
-      <div><h2 id="employee-sheet-title">موظف جديد</h2><p>أنشئ حساباً مستقلاً لديونه وتسديداته</p></div>
-      <button class="icon-button icon-button--muted" type="button" data-close-sheet aria-label="إغلاق"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
-    </div>
-    <form id="employee-form">
-      <label class="field"><span>اسم الموظف</span><input id="employee-name" type="text" maxlength="80" placeholder="الاسم الثلاثي" autocomplete="off" required></label>
-      <p class="field-error" id="employee-error" role="alert"></p>
-      <button class="button button--primary button--full" type="submit">حفظ حساب الموظف</button>
-    </form>
-  </section>
+  <div id="sheet-backdrop"></div>
 
-  <section id="transaction-sheet" class="bottom-sheet" role="dialog" aria-modal="true" aria-labelledby="transaction-sheet-title" hidden>
-    <div class="sheet-handle" aria-hidden="true"></div>
-    <div class="sheet-header">
-      <div><h2 id="transaction-sheet-title">إضافة حركة</h2><p id="transaction-employee-name"></p></div>
-      <button class="icon-button icon-button--muted" type="button" data-close-sheet aria-label="إغلاق"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+  <section id="statement-sheet" class="sheet" role="dialog" aria-modal="true" aria-label="كشف حساب الموظف" hidden>
+    <div class="sheet-hd">
+      <button id="statement-back" type="button">‹ الحسابات</button>
+      <button id="export-pdf" type="button">تصدير PDF ⤓</button>
     </div>
-    <form id="transaction-form">
-      <div class="segmented transaction-types" role="group" aria-label="نوع الحركة">
-        <button type="button" data-type="debt">دين</button>
-        <button type="button" data-type="payment">تسديد</button>
+    <div class="sheet-body">
+      <h1 id="statement-name">كشف الحساب</h1>
+      <div class="mu">سجل الديون والتسديدات · <span id="transaction-count"></span></div>
+      <div class="st-balance">
+        <div class="mu" id="statement-balance-label">الرصيد المتبقي</div>
+        <div class="big" id="statement-balance-wrap"><span id="statement-balance">٠</span> <span class="mu unit">د.ع</span></div>
       </div>
-      <label class="field amount-field"><span>المبلغ بالدينار العراقي</span><div class="amount-input"><input id="transaction-amount" type="text" inputmode="numeric" pattern="[0-9٠-٩۰-۹,]*" maxlength="15" placeholder="0" autocomplete="off" required><b>د.ع</b></div><small id="formatted-amount">أدخل مبلغاً صحيحاً أكبر من صفر</small></label>
-      <label class="field"><span>التاريخ</span><input id="transaction-date" type="date" required><small id="date-description" class="date-description"></small></label>
-      <label class="field"><span>ملاحظة <em>اختياري</em></span><textarea id="transaction-note" rows="2" maxlength="240" placeholder="سبب الدين أو تفاصيل التسديد…"></textarea></label>
-      <p class="field-error" id="transaction-error" role="alert"></p>
-      <button id="save-transaction" class="button button--primary button--full" type="submit">حفظ الحركة</button>
-    </form>
+      <div class="tiles">
+        <div class="t"><div class="k">مجموع الدين</div><div class="x cr" id="statement-debts">٠</div></div>
+        <div class="t"><div class="k">مجموع التسديد</div><div class="x cg" id="statement-payments">٠</div></div>
+      </div>
+      <div class="actrow">
+        <button class="btn or" type="button" data-transaction="debt">＋ إضافة دين</button>
+        <button class="btn gr" type="button" data-transaction="payment">✓ تسديد</button>
+      </div>
+      <h2>كشف الحساب</h2>
+      <div class="g sc" id="statement-table-wrap" hidden>
+        <table>
+          <thead><tr><th>التاريخ</th><th>دين</th><th>تسديد</th><th>الرصيد</th></tr></thead>
+          <tbody id="statement-rows"></tbody>
+        </table>
+      </div>
+      <div id="statement-empty" class="pad mu">الحساب فارغ — أضف ديناً أو تسديدًا ليظهر هنا.</div>
+    </div>
   </section>
 
-  <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <section id="print-report" class="print-report" aria-hidden="true"></section>
+  <section id="employee-sheet" class="sheet sheet--form" role="dialog" aria-modal="true" aria-labelledby="employee-sheet-title" hidden>
+    <div class="sheet-hd">
+      <button type="button" data-close-sheet>إلغاء</button>
+      <b id="employee-sheet-title">موظف جديد</b>
+      <span></span>
+    </div>
+    <div class="sheet-body">
+      <p class="mu sheet-sub">أنشئ حساباً مستقلاً لديونه وتسديداته</p>
+      <form id="employee-form">
+        <label class="field"><span>اسم الموظف</span><input id="employee-name" type="text" maxlength="80" placeholder="الاسم الثلاثي" autocomplete="off" required></label>
+        <p class="field-error" id="employee-error" role="alert"></p>
+        <button class="btn" type="submit">حفظ حساب الموظف</button>
+      </form>
+    </div>
+  </section>
+
+  <section id="transaction-sheet" class="sheet sheet--form" role="dialog" aria-modal="true" aria-labelledby="transaction-sheet-title" hidden>
+    <div class="sheet-hd">
+      <button type="button" data-close-sheet>إلغاء</button>
+      <b id="transaction-sheet-title">إضافة دين</b>
+      <span></span>
+    </div>
+    <div class="sheet-body">
+      <p class="mu sheet-sub" id="transaction-employee-name"></p>
+      <form id="transaction-form">
+        <div class="seg" role="group" aria-label="نوع الحركة">
+          <button type="button" data-type="debt">دين</button>
+          <button type="button" data-type="payment">تسديد</button>
+        </div>
+        <label class="field"><span>المبلغ بالدينار العراقي</span>
+          <div class="amount-input"><input id="transaction-amount" type="text" inputmode="numeric" pattern="[0-9٠-٩۰-۹,]*" maxlength="15" placeholder="0" autocomplete="off" required><b>د.ع</b></div>
+          <small id="formatted-amount">أدخل مبلغاً صحيحاً أكبر من صفر</small>
+        </label>
+        <label class="field"><span>التاريخ</span><input id="transaction-date" type="date" required><small id="date-description" class="date-description"></small></label>
+        <label class="field"><span>ملاحظة <em>اختياري</em></span><textarea id="transaction-note" rows="2" maxlength="240" placeholder="سبب الدين أو تفاصيل التسديد…"></textarea></label>
+        <p class="field-error" id="transaction-error" role="alert"></p>
+        <button id="save-transaction" class="btn" type="submit">حفظ الدين</button>
+      </form>
+    </div>
+  </section>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+  <section id="print-report" aria-hidden="true"></section>
   <script type="module" src="./js/app.js"></script>
 </body>
 </html>

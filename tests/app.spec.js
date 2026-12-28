@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 test("complete employee debt workflow on a phone", async ({ page }, testInfo) => {
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
-  await page.goto("/");
+  await page.goto("/?demo=local");
   await page.evaluate(() => localStorage.clear());
   await page.reload();
   await expect(page.locator("#loader")).toBeHidden();
@@ -14,12 +14,15 @@ test("complete employee debt workflow on a phone", async ({ page }, testInfo) =>
   await expect(page.locator("#employee-sheet")).toBeVisible();
   await page.locator("#employee-name").fill("أحمد محمد");
   await page.locator("#employee-form button[type=submit]").click();
-  await expect(page.locator(".employee-row")).toHaveCount(1);
+  await expect(page.locator(".emp-row")).toHaveCount(1);
+  await expect(page.locator("#employee-count")).toHaveText("موظف واحد");
 
-  await page.locator(".employee-row").click();
+  await page.locator(".emp-row").click();
+  await expect(page.locator("#statement-sheet")).toHaveClass(/is-open/);
   await expect(page.locator("#statement-name")).toHaveText("أحمد محمد");
   await page.locator('[data-transaction="debt"]').click();
   await page.locator("#transaction-amount").fill("125000");
+  await expect(page.locator("#formatted-amount")).toContainText("١٢٥٬٠٠٠");
   await page.locator("#transaction-date").fill("2026-12-01");
   await page.locator("#transaction-note").fill("سلفة على الراتب");
   await expect(page.locator("#date-description")).toContainText("الثلاثاء");
@@ -36,7 +39,7 @@ test("complete employee debt workflow on a phone", async ({ page }, testInfo) =>
   await expect(page.locator("#statement-rows")).toContainText("سلفة على الراتب");
   await expect(page.locator("#statement-rows")).toContainText("تسديد نقدي");
 
-  await page.screenshot({ path: `test-results/statement-${testInfo.project.name}.png`, fullPage: true });
+  await page.locator("#statement-sheet .sheet-body").screenshot({ path: `test-results/statement-${testInfo.project.name}.png` });
   const layout = await page.evaluate(() => ({
     viewport: innerWidth,
     bodyWidth: document.body.scrollWidth,
@@ -58,6 +61,7 @@ test("complete employee debt workflow on a phone", async ({ page }, testInfo) =>
   await page.emulateMedia({ media: "screen" });
 
   await page.locator("#statement-back").click();
+  await expect(page.locator("#statement-sheet")).not.toHaveClass(/is-open/);
   await expect(page.locator("#total-balance")).toHaveText("١٠٠٬٠٠٠");
   await page.locator('[data-tab="1"]').click();
   await expect(page.locator(".activity-item")).toHaveCount(2);
@@ -65,14 +69,33 @@ test("complete employee debt workflow on a phone", async ({ page }, testInfo) =>
   await expect(page.locator(".activity-item")).toHaveCount(1);
   await expect(page.locator(".activity-item")).toContainText("تسديد");
 
+  // swipe to the other tab with a touch drag (RTL: swipe right goes to previous tab)
+  await page.locator('[data-tab="0"]').click();
+  await expect(page.locator("#accounts-page")).toHaveClass(/on/);
+
   await page.reload();
   await expect(page.locator("#loader")).toBeHidden();
   await page.locator('[data-tab="0"]').click();
-  await expect(page.locator(".employee-row")).toHaveCount(1);
+  await expect(page.locator(".emp-row")).toHaveCount(1);
+  await expect(page.locator("#total-balance")).toHaveText("١٠٠٬٠٠٠");
   await page.locator("#employee-search").fill("غير موجود");
-  await expect(page.locator("#employees-list")).toContainText("لا يوجد اسم مطابق");
+  await expect(page.locator("#employees-list")).toContainText("لا نتائج مطابقة");
   await page.locator("#employee-search").fill("أحمد");
-  await expect(page.locator(".employee-row")).toHaveCount(1);
-  await page.screenshot({ path: `test-results/accounts-${testInfo.project.name}.png`, fullPage: true });
+  await expect(page.locator(".emp-row")).toHaveCount(1);
+  await page.locator("#accounts-page").screenshot({ path: `test-results/accounts-${testInfo.project.name}.png` });
   expect(errors).toEqual([]);
+});
+
+test("statement sheet closes on system back", async ({ page }) => {
+  await page.goto("/?demo=local");
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await page.locator("#add-employee-button").click();
+  await page.locator("#employee-name").fill("زينب علي");
+  await page.locator("#employee-form button[type=submit]").click();
+  await page.locator(".emp-row").click();
+  await expect(page.locator("#statement-sheet")).toHaveClass(/is-open/);
+  await page.goBack();
+  await expect(page.locator("#statement-sheet")).not.toHaveClass(/is-open/);
+  await expect(page.locator("#app")).toBeVisible();
 });
