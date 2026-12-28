@@ -181,6 +181,10 @@ export class CloudStore {
           this.confirmedDone = false;
           this.serverSeen = 0;
           this.journalOn = true;
+          if (this.confirmedResolved) {
+            this.confirmedP = new Promise(resolve => { this.resolveConfirmed = resolve; });
+            this.confirmedResolved = false;
+          }
           this.setState("local");
         }
         this.scheduleRetry();
@@ -205,6 +209,7 @@ export class CloudStore {
     this.confirmedDone = true;
     this.journalOn = false;
     this.resolveConfirmed?.();
+    this.confirmedResolved = true;
     clearTimeout(this.retryTimer);
     this.refreshState();
     const pending = this.local.data.employees.length + this.local.data.transactions.length;
@@ -223,6 +228,10 @@ export class CloudStore {
     this.confirmedDone = false;
     this.serverSeen = 0;
     this.journalOn = true;
+    if (this.confirmedResolved) {
+      this.confirmedP = new Promise(resolve => { this.resolveConfirmed = resolve; });
+      this.confirmedResolved = false;
+    }
     this.emitMerged();
     this.setState("local");
     this.scheduleRetry();
@@ -230,20 +239,45 @@ export class CloudStore {
 
   async probe() {
     if (!this.initOk || this.probing) return;
-    if (this.state !== "online" && this.state !== "syncing") return;
+    const reachable = async () => {
+      const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const timer = setTimeout(() => ctrl?.abort(), 7000);
+      try {
+        // Opaque response is fine — resolving at all means the network path to
+        // Firestore is alive; the SDK itself never surfaces transient drops.
+        await fetch(`https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/(default)/documents/employees`, { mode: "no-cors", cache: "no-store", signal: ctrl?.signal });
+        return true;
+      } catch {
+        return false;
+      } finally {
+        clearTimeout(timer);
+      }
+    };
     this.probing = true;
-    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-    const timer = setTimeout(() => ctrl?.abort(), 7000);
     try {
-      // Opaque response is fine — resolving at all means the network path to
-      // Firestore is alive; the SDK itself never surfaces transient drops.
-      await fetch(`https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/(default)/documents/employees`, { mode: "no-cors", cache: "no-store", signal: ctrl?.signal });
-    } catch {
-      this.degrade();
+      if (this.state === "online" || this.state === "syncing") {
+        if (!await reachable()) this.degrade();
+      } else if (this.state === "local" && !this.confirmedDone) {
+        if (await reachable()) this.reconnect();
+      }
     } finally {
-      clearTimeout(timer);
       this.probing = false;
     }
+  }
+
+  reconnect() {
+    // Network is back: the SDK's watch stream may still be in a long internal
+    // backoff, so tear the listeners down and reattach from scratch.
+    clearTimeout(this.retryTimer);
+    this.unsubscribers?.forEach(fn => fn());
+    this.unsubscribers = null;
+    this.initOk = false;
+    this.setState("connecting");
+    this.init().then(() => this.flushPending()).catch(() => {
+      this.initOk = false;
+      this.setState("local");
+      this.scheduleRetry();
+    });
   }
 
   scheduleRetry() {
