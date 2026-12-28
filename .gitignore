@@ -3,4 +3,5 @@ node_modules/
 Thumbs.db
 *.log
 .playwright/
+.firebase/
 test-results/
