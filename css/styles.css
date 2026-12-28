@@ -5,15 +5,20 @@
   --t1:#0ec2a8; --t2:#22c1dd; --t3:#3fd06a; --t4:#8bf7cd;
   --acc:linear-gradient(135deg,var(--t1),var(--t2));
   --glass:rgba(249,249,249,.82); --sh:0 1px 2px rgba(0,0,0,.04);
-  --tabh:calc(58px + env(safe-area-inset-bottom));
+  --sab:0px; /* bottom safe area: 0 in browser, inset when installed */
+  --tabh:calc(54px + var(--sab));
 }
+html.standalone{ --sab:env(safe-area-inset-bottom) }
+@media (display-mode:standalone),(display-mode:fullscreen){ html{ --sab:env(safe-area-inset-bottom) } }
 @media (prefers-color-scheme:dark){
   :root{
     --bg:#000; --c:#1c1c1e; --c2:rgba(118,118,128,.24); --tx:#fff; --mu:#98989f;
     --ln:rgba(84,84,88,.5); --glass:rgba(28,28,30,.86); --sh:none;
   }
 }
-*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+input,textarea{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
 html{height:100%;overscroll-behavior:none}
 body{
   position:fixed;inset:0;width:100%;height:100%;
@@ -85,16 +90,16 @@ h2{font-size:13px;font-weight:600;color:var(--mu);text-transform:none;letter-spa
 
 /* ============ glass tab bar ============ */
 .tb{flex-shrink:0;position:relative;display:flex;
-  padding:8px 10px calc(4px + env(safe-area-inset-bottom));background:var(--glass);
+  padding:7px 10px calc(3px + var(--sab));background:var(--glass);
   -webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);
   border-top:1px solid var(--ln);border-radius:22px 22px 0 0}
-.tb .ind{position:absolute;top:8px;bottom:calc(4px + env(safe-area-inset-bottom));width:calc((100% - 20px)/2);
+.tb .ind{position:absolute;top:7px;bottom:calc(3px + var(--sab));width:calc((100% - 20px)/2);
   border-radius:16px;background:linear-gradient(150deg,rgba(14,194,168,.16),rgba(34,193,221,.14)),var(--c);
   box-shadow:0 2px 10px rgba(14,194,168,.18);
   transition:transform .32s cubic-bezier(.3,.9,.3,1);will-change:transform;
   inset-inline-start:10px}
-.tb button{flex:1;position:relative;z-index:1;padding:11px 0;font-size:13px;font-weight:600;color:var(--mu);
-  transition:color .25s;text-align:center}
+.tb button{flex:1;position:relative;z-index:1;padding:10px 0;font-size:13px;font-weight:600;color:var(--mu);
+  line-height:1;transition:color .25s;text-align:center}
 .tb button.on{color:var(--t1);font-weight:700}
 
 /* ============ grouped cards / rows ============ */
@@ -112,10 +117,12 @@ h2{font-size:13px;font-weight:600;color:var(--mu);text-transform:none;letter-spa
 .cr{color:var(--rd)}.cg{color:var(--gr)}.co{color:var(--or)}
 .unit{font-size:12px;font-weight:500}
 
-/* activity row icon */
-.act-ic{width:32px;height:32px;border-radius:10px;flex-shrink:0;display:grid;place-items:center;font-size:15px}
-.act-ic.debt{background:rgba(255,59,48,.14);color:var(--rd)}
-.act-ic.payment{background:rgba(52,199,89,.16);color:var(--gr)}
+/* activity rows: date column + note under the name, amount apart */
+.activity-item{align-items:center}
+.act-date{flex-shrink:0;min-width:78px;text-align:center;padding-inline-start:2px}
+.act-date b{display:block;font-size:13.5px;font-weight:800;color:var(--bl);letter-spacing:.4px;font-variant-numeric:tabular-nums}
+.act-date small{display:block;font-size:10.5px;font-weight:500;color:var(--mu);margin-top:2px}
+.act-note{display:block;font-size:12px;color:var(--mu);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 /* ============ employee rows ============ */
 .emp-row{justify-content:space-between;padding:17px 16px}
@@ -180,7 +187,7 @@ h2{font-size:13px;font-weight:600;color:var(--mu);text-transform:none;letter-spa
 .sheet-hd button{font-size:14px;font-weight:600;color:var(--bl);padding:8px 6px}
 .sheet-hd b{font-size:14px;font-weight:700}
 .sheet-body{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;
-  padding:6px 18px calc(20px + env(safe-area-inset-bottom))}
+  padding:6px 18px calc(20px + var(--sab))}
 .sheet-sub{margin:2px 0 14px}
 .st-balance{margin-top:14px}
 .big{font-size:38px;font-weight:800;letter-spacing:-.8px;margin-top:2px;font-variant-numeric:tabular-nums}

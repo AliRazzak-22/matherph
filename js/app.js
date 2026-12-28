@@ -123,6 +123,16 @@ document.addEventListener("gesturechange", e => e.preventDefault());
 document.addEventListener("gestureend", e => e.preventDefault());
 document.addEventListener("touchmove", e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
 
+/* installed-app mode: bottom bar hugs the screen edge; browser mode stays above the toolbar */
+if (window.matchMedia("(display-mode: standalone)").matches || navigator.standalone) {
+  document.documentElement.classList.add("standalone");
+}
+
+/* lock displayed text against selection/copy (inputs stay editable) */
+const editable = el => el && el.closest && el.closest("input,textarea");
+document.addEventListener("contextmenu", e => { if (!editable(e.target)) e.preventDefault(); });
+document.addEventListener("selectstart", e => { if (!editable(e.target)) e.preventDefault(); });
+
 /* ---------------- connection UI ---------------- */
 const connDot = $("conn-dot");
 const connText = $("conn-text");
@@ -292,8 +302,8 @@ function renderActivity() {
     const name = map.get(t.employeeId) || "موظف محذوف";
     const isDebt = t.type === "debt";
     return `<div class="r activity-item">
-      <span class="act-ic ${isDebt ? "debt" : "payment"}">${isDebt ? "↗" : "↘"}</span>
-      <span class="b"><span class="n">${esc(name)}</span><span class="mu">${isDebt ? "دين" : "تسديد"} · ${weekday(t.date)} ${shortDate(t.date)}${t.note ? ` — ${esc(t.note)}` : ""}</span></span>
+      <span class="act-date"><b>${shortDate(t.date)}</b><small>${weekday(t.date)}</small></span>
+      <span class="b"><span class="n">${esc(name)}</span><span class="tp ${isDebt ? "debt" : "pay"}">${isDebt ? "دين" : "تسديد"}</span>${t.note ? `<span class="act-note">${esc(t.note)}</span>` : ""}</span>
       <span class="v ${isDebt ? "cr" : "cg"}">${isDebt ? "+" : "−"}${fmt(t.amount)}<span class="lb">د.ع</span></span>
     </div>`;
   }).join("");
@@ -337,10 +347,13 @@ function renderAll() {
 
 /* ---------------- statement open ---------------- */
 function openStatement(id) {
+  const alreadyOpen = $("statement-sheet").classList.contains("is-open");
   state.employeeId = id;
   showSheet($("statement-sheet"));
   renderStatement();
-  try { history.pushState({ sheet: "statement" }, ""); } catch { /* file:// */ }
+  if (!alreadyOpen) {
+    try { history.pushState({ sheet: "statement" }, ""); } catch { /* file:// */ }
+  }
 }
 $("statement-back").addEventListener("click", closeStatement);
 

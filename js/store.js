@@ -75,7 +75,7 @@ export class LocalStore {
   }
 }
 
-class CloudStore {
+export class CloudStore {
   constructor() {
     this.mode = "cloud";
     this.state = "connecting";
@@ -85,9 +85,11 @@ class CloudStore {
     this.initOk = false;
     this.journalOn = false;
     this.confirmedDone = false;
-    this.migrating = false;
     this.retryTimer = null;
     this.retryDelay = 4000;
+    this.flushTimer = null;
+    this.flushDelay = 3000;
+    this.inflight = new Set();
   }
 
   setState(next) {
@@ -105,9 +107,14 @@ class CloudStore {
     await Promise.race([this.confirmedP, sleep(6000)]);
     if (!this.confirmedDone) {
       this.journalOn = true;
-      this.emitJournal();
+      this.emitMerged();
       this.setState("local");
     }
+    this.onOnline = () => {
+      this.retryDelay = 4000;
+      this.retryNow();
+    };
+    window.addEventListener("online", this.onOnline);
     return () => this.dispose();
   }
 
@@ -145,8 +152,8 @@ class CloudStore {
 
       const onCollection = (key, ref) => firestore.onSnapshot(ref, snapshot => {
         this[key] = normalize(snapshot);
-        if (key === "employees") this.handlers.onEmployees(this.employees);
-        else this.handlers.onTransactions(this.transactions);
+        this.pruneJournal();
+        this.emitMerged();
         if (!this.confirmedDone) {
           if (!snapshot.metadata.isFromCache) {
             this.serverSeen += 1;
@@ -154,13 +161,18 @@ class CloudStore {
           } else if (!this.journalOn) {
             this.setState("syncing");
           }
-        } else if (snapshot.metadata.hasPendingWrites) {
-          this.setState("syncing");
         } else {
-          this.setState("online");
+          this.refreshState();
         }
       }, () => {
-        if (!this.confirmedDone) this.scheduleRetry();
+        // stream died (network drop or auth expiry) — keep journaling locally, auto-retry
+        if (this.confirmedDone) {
+          this.confirmedDone = false;
+          this.serverSeen = 0;
+          this.journalOn = true;
+          this.setState("local");
+        }
+        this.scheduleRetry();
       });
 
       this.unsubscribers = [
@@ -182,21 +194,23 @@ class CloudStore {
     this.confirmedDone = true;
     this.journalOn = false;
     this.resolveConfirmed?.();
-    this.setState("online");
     clearTimeout(this.retryTimer);
+    this.refreshState();
     const pending = this.local.data.employees.length + this.local.data.transactions.length;
-    if (pending > 0) {
-      this.migrate().then(() => {
-        this.handlers.onNotice?.("تمت مزامنة بيانات هذا الجهاز مع السحابة");
-      });
-    }
+    if (pending > 0) this.flushPending();
+  }
+
+  refreshState() {
+    if (!this.confirmedDone || this.journalOn) { this.setState("local"); return; }
+    const pending = this.local.data.employees.length + this.local.data.transactions.length;
+    this.setState(pending ? "syncing" : "online");
   }
 
   scheduleRetry() {
     if (this.confirmedDone) return;
     clearTimeout(this.retryTimer);
     this.retryTimer = setTimeout(() => {
-      this.init().catch(() => {
+      this.init().then(() => this.flushPending()).catch(() => {
         this.retryDelay = Math.min(this.retryDelay * 2, 60000);
         this.scheduleRetry();
       });
@@ -205,7 +219,7 @@ class CloudStore {
 
   async retryNow() {
     if (this.confirmedDone) {
-      this.setState("online");
+      this.flushPending();
       return;
     }
     this.setState("connecting");
@@ -215,93 +229,99 @@ class CloudStore {
     const confirmed = await Promise.race([this.confirmedP.then(() => true), sleep(5000).then(() => false)]);
     if (!confirmed && !this.confirmedDone) {
       this.journalOn = true;
-      this.emitJournal();
+      this.emitMerged();
       this.setState("local");
       this.scheduleRetry();
     }
   }
 
-  emitJournal() {
-    this.handlers.onEmployees(this.local.data.employees);
-    this.handlers.onTransactions(this.local.data.transactions);
+  emitMerged() {
+    const empIds = new Set(this.employees.map(e => e.id));
+    const txIds = new Set(this.transactions.map(t => t.id));
+    this.handlers.onEmployees([...this.employees, ...this.local.data.employees.filter(e => !empIds.has(e.id))]);
+    this.handlers.onTransactions([...this.transactions, ...this.local.data.transactions.filter(t => !txIds.has(t.id))]);
   }
 
-  static normalizeName(value) {
-    return String(value || "").trim().replace(/\s+/g, " ").toLowerCase();
-  }
-
-  async migrate() {
-    if (this.migrating) return;
-    this.migrating = true;
-    const idMap = {};
-    try {
-      const existing = new Map(this.employees.map(e => [CloudStore.normalizeName(e.name), e.id]));
-      const employees = [...this.local.data.employees];
-      for (const emp of employees) {
-        const hit = existing.get(CloudStore.normalizeName(emp.name));
-        if (hit) {
-          idMap[emp.id] = hit;
-          this.local.removeEmployeeJournal(emp.id);
-          continue;
-        }
-        const ref = await this.FS.addDoc(this.employeesRef, {
-          name: emp.name,
-          createdAt: this.FS.serverTimestamp()
-        });
-        idMap[emp.id] = ref.id;
-        existing.set(CloudStore.normalizeName(emp.name), ref.id);
-        this.local.removeEmployeeJournal(emp.id);
-      }
-      const transactions = [...this.local.data.transactions].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
-      for (const tx of transactions) {
-        const employeeId = idMap[tx.employeeId];
-        if (!employeeId) {
-          this.local.removeTransactionJournal(tx.id);
-          continue;
-        }
-        const payload = { employeeId, type: tx.type, amount: tx.amount, date: tx.date };
-        if (tx.note) payload.note = String(tx.note).slice(0, 240);
-        await this.FS.addDoc(this.transactionsRef, { ...payload, createdAt: this.FS.serverTimestamp() });
-        this.local.removeTransactionJournal(tx.id);
-      }
-    } catch {
-      this.migrating = false;
-      return;
+  pruneJournal() {
+    const empIds = new Set(this.employees.map(e => e.id));
+    const txIds = new Set(this.transactions.map(t => t.id));
+    for (const emp of [...this.local.data.employees]) {
+      if (empIds.has(emp.id)) this.local.removeEmployeeJournal(emp.id);
     }
-    this.migrating = false;
+    for (const tx of [...this.local.data.transactions]) {
+      if (txIds.has(tx.id)) this.local.removeTransactionJournal(tx.id);
+    }
+  }
+
+  // Writes always land in the local journal first; the cloud push is idempotent
+  // (client-generated doc ids) so retries and reconnects can never duplicate data.
+  flushPending() {
+    if (!this.initOk || !this.FS) return;
+    const push = (ref, id, data, remove) => {
+      if (this.inflight.has(id)) return;
+      this.inflight.add(id);
+      this.FS.setDoc(this.FS.doc(ref, id), data).then(() => {
+        this.inflight.delete(id);
+        remove(id);
+        this.emitMerged();
+        this.refreshState();
+        if (!this.hasPending()) { this.flushDelay = 3000; clearTimeout(this.flushTimer); }
+      }).catch(() => {
+        this.inflight.delete(id);
+        this.scheduleFlush();
+      });
+    };
+    for (const emp of this.local.data.employees) {
+      push(this.employeesRef, emp.id, { name: emp.name, createdAt: this.FS.serverTimestamp() }, id => this.local.removeEmployeeJournal(id));
+    }
+    for (const tx of this.local.data.transactions) {
+      const payload = { employeeId: tx.employeeId, type: tx.type, amount: tx.amount, date: tx.date, createdAt: this.FS.serverTimestamp() };
+      if (tx.note) payload.note = String(tx.note).slice(0, 240);
+      push(this.transactionsRef, tx.id, payload, id => this.local.removeTransactionJournal(id));
+    }
+    this.refreshState();
+  }
+
+  hasPending() {
+    return this.local.data.employees.length + this.local.data.transactions.length > 0;
+  }
+
+  scheduleFlush() {
+    clearTimeout(this.flushTimer);
+    this.flushTimer = setTimeout(() => this.flushPending(), this.flushDelay);
+    this.flushDelay = Math.min(this.flushDelay * 2, 30000);
   }
 
   async addEmployee(name) {
-    if (this.journalOn || !this.initOk) {
-      await this.local.addEmployee(name);
-      return;
-    }
-    this.FS.addDoc(this.employeesRef, { name, createdAt: this.FS.serverTimestamp() })
-      .catch(() => {
-        this.handlers.onNotice?.("تعذر تأكيد الحفظ في السحابة — سيُعاد المحاولة تلقائياً");
-      });
+    const entry = { id: makeId(), name, createdAt: Date.now() };
+    this.local.data.employees.push(entry);
+    this.local.persist();
+    this.emitMerged();
+    if (this.initOk && !this.journalOn) this.flushPending();
+    else this.setState("local");
   }
 
   async addTransaction(transaction) {
-    if (this.journalOn || !this.initOk) {
-      await this.local.addTransaction(transaction);
-      return;
-    }
-    const payload = {
+    const entry = {
+      id: makeId(),
       employeeId: transaction.employeeId,
       type: transaction.type,
       amount: transaction.amount,
-      date: transaction.date
+      date: transaction.date,
+      createdAt: Date.now()
     };
-    if (transaction.note) payload.note = String(transaction.note).slice(0, 240);
-    this.FS.addDoc(this.transactionsRef, { ...payload, createdAt: this.FS.serverTimestamp() })
-      .catch(() => {
-        this.handlers.onNotice?.("تعذر تأكيد الحفظ في السحابة — سيُعاد المحاولة تلقائياً");
-      });
+    if (transaction.note) entry.note = String(transaction.note).slice(0, 240);
+    this.local.data.transactions.push(entry);
+    this.local.persist();
+    this.emitMerged();
+    if (this.initOk && !this.journalOn) this.flushPending();
+    else this.setState("local");
   }
 
   dispose() {
     clearTimeout(this.retryTimer);
+    clearTimeout(this.flushTimer);
+    globalThis.window?.removeEventListener?.("online", this.onOnline);
     this.unsubscribers?.forEach(fn => fn());
     this.unsubscribers = null;
   }
