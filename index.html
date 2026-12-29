@@ -99,12 +99,13 @@
         <div class="big" id="statement-balance-wrap"><span id="statement-balance">٠</span> <span class="mu unit">د.ع</span></div>
       </div>
       <div class="actrow">
-        <button class="btn or" type="button" data-transaction="debt">＋ إضافة دين</button>
-        <button class="btn gr" type="button" data-transaction="payment">✓ تسديد</button>
+        <button class="btn or" type="button" data-transaction="debt"><span class="lbl">＋ إضافة دين</span></button>
+        <button class="btn gr" type="button" data-transaction="payment"><span class="lbl">✓ تسديد</span></button>
       </div>
       <h2>كشف الحساب</h2>
       <div class="g sc" id="statement-table-wrap" hidden>
         <table>
+          <colgroup><col class="c-dt"><col class="c-tp"><col class="c-mt"><col class="c-rb"></colgroup>
           <thead><tr><th>التاريخ</th><th>الحركة</th><th>المبلغ</th><th>الرصيد المتراكم</th></tr></thead>
           <tbody id="statement-rows"></tbody>
         </table>

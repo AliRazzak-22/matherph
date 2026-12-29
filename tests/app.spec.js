@@ -38,12 +38,19 @@ test("complete employee debt workflow on a phone", async ({ page }, testInfo) =>
   await expect(page.locator("#statement-rows .tp.pay")).toHaveCount(1);
   await expect(page.locator("#statement-rows .dt b").first()).toHaveText("01/12/2026");
   await expect(page.locator("#statement-rows .note-row")).toHaveCount(0);
-  await page.locator("#statement-rows .tpc").first().click();
+  // locked columns: every row must have identical cell x-positions
+  const stmtCols = await page.locator("#statement-rows tr[data-tx]").evaluateAll(rows =>
+    rows.map(r => [...r.children].map(td => Math.round(td.getBoundingClientRect().x))));
+  expect(stmtCols.length).toBe(2);
+  for (const c of stmtCols) expect(c).toEqual(stmtCols[0]);
+  // clicking any cell of the row opens the note (date cell here)
+  await page.locator("#statement-rows tr[data-tx]").first().locator(".dt").click();
   await expect(page.locator("#note-sheet")).toHaveClass(/is-open/);
   await expect(page.locator("#note-view")).toHaveValue("سلفة على الراتب");
   await page.locator("#note-sheet [data-close-sheet]").click();
   await expect(page.locator("#note-sheet")).not.toHaveClass(/is-open/);
-  await page.locator("#statement-rows .tpc").nth(1).click();
+  // amount cell of the other row
+  await page.locator("#statement-rows tr[data-tx]").nth(1).locator(".mt").first().click();
   await expect(page.locator("#note-view")).toHaveValue("تسديد نقدي");
   await page.locator("#note-sheet [data-close-sheet]").click();
   await expect(page.locator("#note-sheet")).not.toHaveClass(/is-open/);
@@ -90,6 +97,18 @@ test("complete employee debt workflow on a phone", async ({ page }, testInfo) =>
   await page.locator('[data-tab="1"]').click();
   await expect(page.locator(".activity-item")).toHaveCount(2);
   await expect(page.locator(".activity-item .v i.unit")).toHaveCount(2);
+  await page.waitForTimeout(500);
+  // locked columns in the activity list too
+  const actCols = await page.locator(".activity-item").evaluateAll(items =>
+    items.map(r => [".act-date", ".tp", ".v"].map(sel => Math.round(r.querySelector(sel).getBoundingClientRect().x))));
+  expect(actCols.length).toBe(2);
+  for (const c of actCols) expect(c).toEqual(actCols[0]);
+  // activity row: clicking anywhere on the row opens its note (newest first = the payment)
+  await page.locator(".activity-item").first().locator(".act-date").click();
+  await expect(page.locator("#note-sheet")).toHaveClass(/is-open/);
+  await expect(page.locator("#note-view")).toHaveValue("تسديد نقدي");
+  await page.locator("#note-sheet [data-close-sheet]").click();
+  await expect(page.locator("#note-sheet")).not.toHaveClass(/is-open/);
   await page.locator('[data-filter="payment"]').click();
   await expect(page.locator(".activity-item")).toHaveCount(1);
   await expect(page.locator(".activity-item")).toContainText("تسديد");

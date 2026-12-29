@@ -301,13 +301,17 @@ function renderActivity() {
   activityList.innerHTML = txs.map(t => {
     const name = map.get(t.employeeId) || "موظف محذوف";
     const isDebt = t.type === "debt";
-    return `<div class="r activity-item">
+    return `<div class="r activity-item" data-tx="${esc(t.id)}">
       <span class="act-date"><b>${shortDate(t.date)}</b><small>${weekday(t.date)}</small></span>
       <span class="b"><span class="n">${esc(name)}</span>${t.note ? `<span class="act-note">${esc(t.note)}</span>` : ""}</span>
       <span class="tp ${isDebt ? "debt" : "pay"}">${isDebt ? "دين" : "تسديد"}</span>
       <span class="v ${isDebt ? "cr" : "cg"}">${isDebt ? "+" : "−"}${fmt(t.amount)} <i class="unit">د.ع</i></span>
     </div>`;
   }).join("");
+  activityList.querySelectorAll(".activity-item[data-tx]").forEach(el => el.addEventListener("click", () => {
+    const tx = state.transactions.find(t => t.id === el.dataset.tx);
+    if (tx) openNote(tx);
+  }));
   $("activity-empty").hidden = txs.length > 0;
 }
 
@@ -331,15 +335,15 @@ function renderStatement() {
   $("statement-rows").innerHTML = txs.map(t => {
     const isDebt = t.type === "debt";
     const rb = balances.get(t.id);
-    return `<tr>
+    return `<tr data-tx="${esc(t.id)}">
       <td class="dt"><b>${shortDate(t.date)}</b><small>${weekday(t.date)}</small></td>
-      <td class="tpc" data-tx="${esc(t.id)}"><span class="tp ${isDebt ? "debt" : "pay"}">${isDebt ? "دين" : "تسديد"}</span></td>
+      <td><span class="tp ${isDebt ? "debt" : "pay"}">${isDebt ? "دين" : "تسديد"}</span></td>
       <td class="mt ${isDebt ? "cr" : "cg"}">${isDebt ? "+" : "−"}${fmt(t.amount)}</td>
       <td class="mt ${rb > 0 ? "cr" : rb < 0 ? "cg" : ""}">${fmt(rb)}</td>
     </tr>`;
   }).join("");
-  $("statement-rows").querySelectorAll(".tpc").forEach(td => td.addEventListener("click", () => {
-    const tx = state.transactions.find(t => t.id === td.dataset.tx);
+  $("statement-rows").querySelectorAll("tr[data-tx]").forEach(tr => tr.addEventListener("click", () => {
+    const tx = state.transactions.find(t => t.id === tr.dataset.tx);
     if (tx) openNote(tx);
   }));
 }
