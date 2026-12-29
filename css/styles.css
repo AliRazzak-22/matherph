@@ -214,8 +214,8 @@ h2{font-size:13px;font-weight:600;color:var(--mu);text-transform:none;letter-spa
 
 /* statement table — locked columns sized for the largest amounts */
 .sc{max-height:46dvh;overflow:auto;margin-bottom:8px}
-table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums}
-col.c-dt{width:24%}col.c-tp{width:19%}col.c-mt{width:28%}col.c-rb{width:29%}
+table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
+col.c-dt{width:27%}col.c-tp{width:17%}col.c-mt{width:28%}col.c-rb{width:28%}
 thead th{position:sticky;top:0;background:var(--c);z-index:1;font-size:11.5px;color:var(--mu);font-weight:600;
   text-align:end;padding:10px 6px;border-bottom:1px solid var(--ln);overflow:hidden;white-space:nowrap}
 thead th:first-child{text-align:start}
@@ -229,6 +229,7 @@ td.dt b{display:block;font-size:12.5px;font-weight:700;letter-spacing:.3px;font-
 td.dt small{display:block;color:var(--mu);font-weight:500;font-size:11px;margin-top:2px}
 td.mt{font-weight:700;font-variant-numeric:tabular-nums}
 .tp{display:inline-block;padding:4px 8px;border-radius:99px;font-size:11.5px;font-weight:700;white-space:nowrap}
+#statement-table-wrap .tp{font-size:10.5px;padding:3px 7px}
 .tp.debt{background:rgba(255,59,48,.12);color:var(--rd)}
 .tp.pay{background:rgba(52,199,89,.15);color:var(--gr)}
 tr.running td{background:rgba(14,194,168,.06)}
@@ -344,7 +345,8 @@ tbody tr[data-tx]:active td{background:var(--c2)}
   .activity-item .v{flex-basis:84px;font-size:12.5px}
   .activity-item .v .unit{font-size:10px}
   #statement-table-wrap table{min-width:330px}
-  col.c-dt{width:27%}col.c-tp{width:19%}col.c-mt{width:27%}col.c-rb{width:27%}
+  col.c-dt{width:28%}col.c-tp{width:17%}col.c-mt{width:27%}col.c-rb{width:28%}
+  #statement-table-wrap .tp{font-size:10px;padding:3px 6px}
   table{font-size:12px}
   td.dt b{font-size:12.5px}
 }
