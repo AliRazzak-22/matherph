@@ -4,6 +4,12 @@ import { readFile } from "node:fs/promises";
 test("complete employee debt workflow on a phone", async ({ page }, testInfo) => {
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
+  // flag-only print mock for every page in the context (main + print popup); afterprint is dispatched by the test
+  await page.context().addInitScript(() => {
+    window.print = () => { window.__printCalled = true; };
+    const origClose = window.close.bind(window);
+    window.close = function () { if (!window.__blockClose) origClose(); };
+  });
   await page.goto("/?demo=local");
   await page.evaluate(() => localStorage.clear());
   await page.reload();
@@ -65,7 +71,6 @@ test("complete employee debt workflow on a phone", async ({ page }, testInfo) =>
   expect(layout.bodyWidth).toBeLessThanOrEqual(layout.viewport);
   expect(layout.bodyHeight).toBe(layout.viewportHeight);
 
-  await page.evaluate(() => { window.print = () => { window.__printCalled = true; window.dispatchEvent(new Event("afterprint")); }; });
   await page.locator("#export-pdf").click();
   await expect(page.locator("#export-sheet")).toHaveClass(/is-open/);
   await expect(page.locator("#export-range-fields")).toBeVisible();
@@ -78,18 +83,24 @@ test("complete employee debt workflow on a phone", async ({ page }, testInfo) =>
   await page.locator('[data-range="all"]').click();
   await expect(page.locator("#export-range-fields")).toBeHidden();
   await page.locator('[data-range="30"]').click();
+  const popupPromise = page.context().waitForEvent("page");
   await page.locator("#export-create").click();
   await expect(page.locator("#export-overlay")).toHaveClass(/show/);
-  await page.waitForFunction(() => window.__printCalled === true);
-  await page.waitForFunction(() => !document.getElementById("export-overlay").classList.contains("show"));
-  await expect(page.locator("#print-report")).toContainText("صيدلية الأم");
-  await expect(page.locator("#print-report")).toContainText("100,000 د.ع");
-  await expect(page.locator("#print-report")).toContainText("مجموع الفترة");
-  await page.emulateMedia({ media: "print" });
-  await page.pdf({ path: `test-results/statement-${testInfo.project.name}.pdf`, format: "A4", printBackground: true });
+  // the report is printed from a minimal standalone popup document (fast path)
+  const popup = await popupPromise;
+  await popup.waitForFunction(() => window.__printCalled === true);
+  await expect(popup.locator("#print-report")).toContainText("صيدلية الأم");
+  await expect(popup.locator("#print-report")).toContainText("100,000 د.ع");
+  await expect(popup.locator("#print-report")).toContainText("مجموع الفترة");
+  // chromium's printToPDF fires afterprint; block the popup auto-close while producing the artifact
+  await popup.evaluate(() => { window.__blockClose = true; });
+  await popup.pdf({ path: `test-results/statement-${testInfo.project.name}.pdf`, format: "A4", printBackground: true });
   const pdf = await readFile(`test-results/statement-${testInfo.project.name}.pdf`);
   expect(pdf.subarray(0, 4).toString()).toBe("%PDF");
-  await page.emulateMedia({ media: "screen" });
+  const closedPromise = popup.waitForEvent("close");
+  await popup.evaluate(() => { window.__blockClose = false; window.dispatchEvent(new Event("afterprint")); });
+  await closedPromise;
+  await page.waitForFunction(() => !document.getElementById("export-overlay").classList.contains("show"));
 
   await page.locator("#statement-back").click();
   await expect(page.locator("#statement-sheet")).not.toHaveClass(/is-open/);

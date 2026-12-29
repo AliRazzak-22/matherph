@@ -584,6 +584,42 @@ function reportHTML({ emp, from, to, txs, balances, opening, totals, finalBal, h
     <div class="pr-foot"><span>صيدلية الأم — ديون الموظفين · ${period}</span><span>توقيع المستلم: ______________</span></div>`;
 }
 
+/* standalone minimal print document — rasterises instantly compared with printing the whole app page */
+const REPORT_PRINT_CSS = `@page{size:A4;margin:14mm 12mm}
+html,body{margin:0;padding:0;background:#fff}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans Arabic","Helvetica Neue",Arial,sans-serif;direction:rtl}
+#print-report{color:#1c1c1e;font-size:12px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.pr-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;border-bottom:3px solid #0aa8a0;padding-bottom:12px;margin-bottom:14px}
+.pr-head h1{font-size:26px;color:#0a8f83;margin:0}
+.pr-head .ph2{font-size:11.5px;color:#667;margin-top:4px}
+.pr-meta{font-size:11.5px;color:#445;line-height:2;white-space:nowrap}
+.pr-meta b{color:#1c1c1e}
+.pr-sum{display:flex;gap:8px;margin-bottom:14px}
+.pr-sum div{flex:1;border:1px solid #cfe8e3;border-radius:10px;padding:9px 6px;text-align:center;background:#f4fbf9}
+.pr-sum .l{font-size:10px;color:#667;font-weight:600}
+.pr-sum .v{font-size:13.5px;font-weight:800;margin-top:3px;font-variant-numeric:tabular-nums}
+table.pr-table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:11.5px;font-variant-numeric:tabular-nums}
+.pr-table thead{display:table-header-group}
+.pr-table th{background:#e3f8f3;color:#0a7f74;padding:8px 6px;border:1px solid #bfeee4;text-align:center;font-size:11px;font-weight:700}
+.pr-table td{padding:7px 6px;border:1px solid #d8e6e3;text-align:center;word-break:break-word;vertical-align:middle}
+.pr-table tr{break-inside:avoid}
+.pr-table .wd{color:#667;font-size:10.5px}
+.pr-table .tag-debt{color:#c0392b;font-weight:800}
+.pr-table .tag-pay{color:#1e8e3e;font-weight:800}
+.pr-table .money{font-weight:800}
+.pr-table .pr-neg{color:#c0392b}.pr-table .pr-pos{color:#1e8e3e}
+.pr-table .balance{font-weight:700;background:rgba(14,194,168,.045)}
+.pr-table tr.opening td{background:#f2f7f6;font-weight:800}
+.pr-table td.pr-empty{padding:26px 8px;color:#778;font-size:12px}
+.pr-table tfoot td{background:#eef7f5;font-weight:800;border-top:2px solid #0aa8a0}
+.pr-foot{margin-top:20px;font-size:10.5px;color:#667;display:flex;justify-content:space-between;border-top:1px solid #ccc;padding-top:9px}`;
+
+const standaloneReportDoc = (title, body) =>
+  `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">` +
+  `<meta name="viewport" content="width=device-width,initial-scale=1">` +
+  `<title>${esc(title)}</title><style>${REPORT_PRINT_CSS}</style></head>` +
+  `<body><div id="print-report">${body}</div></body></html>`;
+
 exportCreate.addEventListener("click", async () => {
   if (exportCreate.disabled) return;
   const emp = state.employees.find(e => e.id === state.employeeId);
@@ -596,6 +632,9 @@ exportCreate.addEventListener("click", async () => {
     if (from > to) { exportError.textContent = "تاريخ البداية يجب أن يسبق تاريخ النهاية"; return; }
   }
   exportError.textContent = "";
+  // open synchronously inside the click gesture so popup blockers allow it
+  let win = null;
+  try { win = window.open("", "um-report", "width=980,height=1240"); } catch { win = null; }
   exportCreate.disabled = true;
   exportOverlay.classList.add("show");
   exportStep.textContent = "تجميع الحركات";
@@ -618,7 +657,7 @@ exportCreate.addEventListener("click", async () => {
   exportStep.textContent = "بناء جدول الكشف";
   exportFill.style.width = "55%";
   await nextFrame();
-  $("print-report").innerHTML = reportHTML({ emp, from, to, txs, balances, opening, totals, finalBal: run, hasBefore: before.length > 0 });
+  const html = reportHTML({ emp, from, to, txs, balances, opening, totals, finalBal: run, hasBefore: before.length > 0 });
 
   exportStep.textContent = "فتح نافذة الطباعة";
   exportFill.style.width = "82%";
@@ -626,6 +665,7 @@ exportCreate.addEventListener("click", async () => {
   const finish = () => {
     clearTimeout(safety);
     window.removeEventListener("afterprint", finish);
+    if (win) win.removeEventListener("afterprint", finish);
     exportStep.textContent = "اكتمل الكشف";
     exportFill.style.width = "100%";
     setTimeout(() => {
@@ -635,8 +675,19 @@ exportCreate.addEventListener("click", async () => {
     }, 450);
   };
   const safety = setTimeout(finish, 20000);
-  window.addEventListener("afterprint", finish);
-  window.print();
+  if (win) {
+    win.document.open();
+    win.document.write(standaloneReportDoc(`كشف حساب — ${emp.name}`, html));
+    win.document.close();
+    win.addEventListener("afterprint", () => { try { win.close(); } catch {} });
+    win.addEventListener("afterprint", finish);
+    win.focus();
+    win.print();
+  } else {
+    $("print-report").innerHTML = html;
+    window.addEventListener("afterprint", finish);
+    window.print();
+  }
 });
 
 /* ---------------- boot ---------------- */
