@@ -126,7 +126,7 @@ h2{font-size:13px;font-weight:600;color:var(--mu);text-transform:none;letter-spa
 .activity-item .b{flex:1 1 0;min-width:0}
 .activity-item .tp{flex:0 0 56px;min-width:0;padding:4px 0;text-align:center;font-size:11px}
 .act-date{flex:0 0 78px;min-width:0;overflow:hidden;text-align:center}
-.act-date b{display:block;font-size:13px;font-weight:800;color:var(--bl);letter-spacing:.4px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden}
+.act-date b{display:block;font-size:12px;font-weight:700;color:var(--bl);letter-spacing:.2px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden}
 .act-date small{display:block;font-size:10.5px;font-weight:500;color:var(--mu);margin-top:2px}
 .activity-item .v{flex:0 0 102px;min-width:0;font-size:14px;overflow:hidden;text-overflow:ellipsis}
 .activity-item .v .unit{font-size:11px}
@@ -215,7 +215,7 @@ h2{font-size:13px;font-weight:600;color:var(--mu);text-transform:none;letter-spa
 /* statement table — locked columns sized for the largest amounts */
 .sc{max-height:46dvh;overflow:auto;margin-bottom:8px}
 table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
-col.c-dt{width:27%}col.c-tp{width:17%}col.c-mt{width:28%}col.c-rb{width:28%}
+col.c-dt{width:28%}col.c-tp{width:17%}col.c-mt{width:28%}col.c-rb{width:27%}
 thead th{position:sticky;top:0;background:var(--c);z-index:1;font-size:11.5px;color:var(--mu);font-weight:600;
   text-align:end;padding:10px 6px;border-bottom:1px solid var(--ln);overflow:hidden;white-space:nowrap}
 thead th:first-child{text-align:start}
@@ -225,7 +225,7 @@ tbody td{padding:10px 6px;border-bottom:1px solid var(--ln);text-align:end;white
 tbody td:first-child{text-align:start;white-space:normal}
 tbody td:nth-child(2){text-align:center}
 tbody tr:last-child td{border-bottom:0}
-td.dt b{display:block;font-size:12.5px;font-weight:700;letter-spacing:.3px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden}
+td.dt b{display:block;font-size:12px;font-weight:700;letter-spacing:.3px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden}
 td.dt small{display:block;color:var(--mu);font-weight:500;font-size:11px;margin-top:2px}
 td.mt{font-weight:700;font-variant-numeric:tabular-nums}
 .tp{display:inline-block;padding:4px 8px;border-radius:99px;font-size:11.5px;font-weight:700;white-space:nowrap}
@@ -340,7 +340,7 @@ tbody tr[data-tx]:active td{background:var(--c2)}
   .tb button{font-size:12px}
   .activity-item{gap:6px}
   .act-date{flex-basis:70px}
-  .act-date b{font-size:12px}
+  .act-date b{font-size:11.5px}
   .activity-item .tp{flex-basis:48px;font-size:10.5px}
   .activity-item .v{flex-basis:84px;font-size:12.5px}
   .activity-item .v .unit{font-size:10px}
@@ -348,5 +348,5 @@ tbody tr[data-tx]:active td{background:var(--c2)}
   col.c-dt{width:28%}col.c-tp{width:17%}col.c-mt{width:27%}col.c-rb{width:28%}
   #statement-table-wrap .tp{font-size:10px;padding:3px 6px}
   table{font-size:12px}
-  td.dt b{font-size:12.5px}
+  td.dt b{font-size:12px}
 }
