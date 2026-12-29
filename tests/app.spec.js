@@ -37,8 +37,16 @@ test("complete employee debt workflow on a phone", async ({ page }, testInfo) =>
   await expect(page.locator("#statement-rows .tp.debt")).toHaveCount(1);
   await expect(page.locator("#statement-rows .tp.pay")).toHaveCount(1);
   await expect(page.locator("#statement-rows .dt b").first()).toHaveText("01/12/2026");
-  await expect(page.locator("#statement-rows")).toContainText("سلفة على الراتب");
-  await expect(page.locator("#statement-rows")).toContainText("تسديد نقدي");
+  await expect(page.locator("#statement-rows .note-row")).toHaveCount(0);
+  await page.locator("#statement-rows .tpc").first().click();
+  await expect(page.locator("#note-sheet")).toHaveClass(/is-open/);
+  await expect(page.locator("#note-view")).toHaveValue("سلفة على الراتب");
+  await page.locator("#note-sheet [data-close-sheet]").click();
+  await expect(page.locator("#note-sheet")).not.toHaveClass(/is-open/);
+  await page.locator("#statement-rows .tpc").nth(1).click();
+  await expect(page.locator("#note-view")).toHaveValue("تسديد نقدي");
+  await page.locator("#note-sheet [data-close-sheet]").click();
+  await expect(page.locator("#note-sheet")).not.toHaveClass(/is-open/);
 
   await page.locator("#statement-sheet .sheet-body").screenshot({ path: `test-results/statement-${testInfo.project.name}.png` });
   const layout = await page.evaluate(() => ({
@@ -50,11 +58,26 @@ test("complete employee debt workflow on a phone", async ({ page }, testInfo) =>
   expect(layout.bodyWidth).toBeLessThanOrEqual(layout.viewport);
   expect(layout.bodyHeight).toBe(layout.viewportHeight);
 
-  await page.evaluate(() => { window.print = () => { window.__printCalled = true; }; });
+  await page.evaluate(() => { window.print = () => { window.__printCalled = true; window.dispatchEvent(new Event("afterprint")); }; });
   await page.locator("#export-pdf").click();
+  await expect(page.locator("#export-sheet")).toHaveClass(/is-open/);
+  await expect(page.locator("#export-range-fields")).toBeVisible();
+  await expect(page.locator('[data-range="30"]')).toHaveClass(/on/);
+  const fromVal = await page.locator("#export-from").inputValue();
+  const toVal = await page.locator("#export-to").inputValue();
+  expect(fromVal).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  expect(toVal).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  expect(fromVal <= toVal).toBe(true);
+  await page.locator('[data-range="all"]').click();
+  await expect(page.locator("#export-range-fields")).toBeHidden();
+  await page.locator('[data-range="30"]').click();
+  await page.locator("#export-create").click();
+  await expect(page.locator("#export-overlay")).toHaveClass(/show/);
+  await page.waitForFunction(() => window.__printCalled === true);
+  await page.waitForFunction(() => !document.getElementById("export-overlay").classList.contains("show"));
   await expect(page.locator("#print-report")).toContainText("صيدلية الأم");
   await expect(page.locator("#print-report")).toContainText("100,000 د.ع");
-  await page.waitForFunction(() => window.__printCalled === true);
+  await expect(page.locator("#print-report")).toContainText("مجموع الفترة");
   await page.emulateMedia({ media: "print" });
   await page.pdf({ path: `test-results/statement-${testInfo.project.name}.pdf`, format: "A4", printBackground: true });
   const pdf = await readFile(`test-results/statement-${testInfo.project.name}.pdf`);
@@ -66,6 +89,7 @@ test("complete employee debt workflow on a phone", async ({ page }, testInfo) =>
   await expect(page.locator(".emp-row .emp-amt")).toContainText("100,000");
   await page.locator('[data-tab="1"]').click();
   await expect(page.locator(".activity-item")).toHaveCount(2);
+  await expect(page.locator(".activity-item .v i.unit")).toHaveCount(2);
   await page.locator('[data-filter="payment"]').click();
   await expect(page.locator(".activity-item")).toHaveCount(1);
   await expect(page.locator(".activity-item")).toContainText("تسديد");

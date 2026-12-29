@@ -303,8 +303,9 @@ function renderActivity() {
     const isDebt = t.type === "debt";
     return `<div class="r activity-item">
       <span class="act-date"><b>${shortDate(t.date)}</b><small>${weekday(t.date)}</small></span>
-      <span class="b"><span class="n">${esc(name)}</span><span class="tp ${isDebt ? "debt" : "pay"}">${isDebt ? "دين" : "تسديد"}</span>${t.note ? `<span class="act-note">${esc(t.note)}</span>` : ""}</span>
-      <span class="v ${isDebt ? "cr" : "cg"}">${isDebt ? "+" : "−"}${fmt(t.amount)}<span class="lb">د.ع</span></span>
+      <span class="b"><span class="n">${esc(name)}</span>${t.note ? `<span class="act-note">${esc(t.note)}</span>` : ""}</span>
+      <span class="tp ${isDebt ? "debt" : "pay"}">${isDebt ? "دين" : "تسديد"}</span>
+      <span class="v ${isDebt ? "cr" : "cg"}">${isDebt ? "+" : "−"}${fmt(t.amount)} <i class="unit">د.ع</i></span>
     </div>`;
   }).join("");
   $("activity-empty").hidden = txs.length > 0;
@@ -332,11 +333,15 @@ function renderStatement() {
     const rb = balances.get(t.id);
     return `<tr>
       <td class="dt"><b>${shortDate(t.date)}</b><small>${weekday(t.date)}</small></td>
-      <td><span class="tp ${isDebt ? "debt" : "pay"}">${isDebt ? "دين" : "تسديد"}</span></td>
+      <td class="tpc" data-tx="${esc(t.id)}"><span class="tp ${isDebt ? "debt" : "pay"}">${isDebt ? "دين" : "تسديد"}</span></td>
       <td class="mt ${isDebt ? "cr" : "cg"}">${isDebt ? "+" : "−"}${fmt(t.amount)}</td>
       <td class="mt ${rb > 0 ? "cr" : rb < 0 ? "cg" : ""}">${fmt(rb)}</td>
-    </tr>${t.note ? `<tr class="note-row"><td colspan="4">📝 ${esc(t.note)}</td></tr>` : ""}`;
+    </tr>`;
   }).join("");
+  $("statement-rows").querySelectorAll(".tpc").forEach(td => td.addEventListener("click", () => {
+    const tx = state.transactions.find(t => t.id === td.dataset.tx);
+    if (tx) openNote(tx);
+  }));
 }
 
 function renderAll() {
@@ -356,6 +361,32 @@ function openStatement(id) {
   }
 }
 $("statement-back").addEventListener("click", closeStatement);
+
+/* ---------------- note viewer ---------------- */
+const noteSheet = $("note-sheet");
+const noteView = $("note-view");
+const noteMeta = $("note-meta");
+const noteEmpty = $("note-empty");
+
+function openNote(tx) {
+  const isDebt = tx.type === "debt";
+  noteMeta.innerHTML = `<span class="tp ${isDebt ? "debt" : "pay"}">${isDebt ? "دين" : "تسديد"}</span>
+    <b>${shortDate(tx.date)} · ${weekday(tx.date)}</b>
+    <b class="amt ${isDebt ? "cr" : "cg"}">${isDebt ? "+" : "−"}${fmt(tx.amount)} د.ع</b>`;
+  if (tx.note) {
+    noteView.hidden = false;
+    noteEmpty.hidden = true;
+    noteView.value = tx.note;
+    noteView.style.height = "auto";
+    noteView.style.height = Math.min(320, Math.max(130, noteView.scrollHeight)) + "px";
+  } else {
+    noteView.hidden = true;
+    noteEmpty.hidden = false;
+    noteEmpty.textContent = "لا توجد ملاحظة لهذه الحركة";
+  }
+  showSheet(noteSheet);
+  if (tx.note) setTimeout(() => noteView.focus(), 380);
+}
 
 /* ---------------- employee form ---------------- */
 const employeeSheet = $("employee-sheet");
@@ -467,30 +498,140 @@ $("employee-search").addEventListener("input", e => {
 });
 
 /* ---------------- PDF export ---------------- */
+const exportSheet = $("export-sheet");
+const exportFrom = $("export-from");
+const exportTo = $("export-to");
+const exportError = $("export-error");
+const exportCreate = $("export-create");
+const exportOverlay = $("export-overlay");
+const exportFill = $("export-fill");
+const exportStep = $("export-step");
+let exportRange = "30";
+
+const shiftDate = days => localDateString(new Date(Date.now() - days * 86400000));
+const nextFrame = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+function setQuickRange(kind) {
+  exportRange = kind;
+  document.querySelectorAll("[data-range]").forEach(b => b.classList.toggle("on", b.dataset.range === kind));
+  $("export-range-fields").hidden = kind === "all";
+  if (kind !== "all") {
+    exportTo.value = localDateString();
+    exportFrom.value = shiftDate(kind === "7" ? 6 : 29);
+  }
+  exportError.textContent = "";
+}
+document.querySelectorAll("[data-range]").forEach(b => b.addEventListener("click", () => setQuickRange(b.dataset.range)));
+[exportFrom, exportTo].forEach(inp => inp.addEventListener("change", () => {
+  exportRange = "custom";
+  document.querySelectorAll("[data-range]").forEach(b => b.classList.remove("on"));
+  $("export-range-fields").hidden = false;
+}));
+
 $("export-pdf").addEventListener("click", () => {
   const emp = state.employees.find(e => e.id === state.employeeId);
   if (!emp) return;
-  const txs = transactionsForEmployee(state.transactions, emp.id).sort(compareTransactionsAscending);
-  const balances = withRunningBalances(txs);
-  const sum = summarizeTransactions(txs);
-  $("print-report").innerHTML = `
+  $("export-employee-name").textContent = `الحساب: ${emp.name}`;
+  setQuickRange("30");
+  showSheet(exportSheet);
+});
+
+function reportHTML({ emp, from, to, txs, balances, opening, totals, finalBal, hasBefore }) {
+  const period = from ? `من ${shortDate(from)} إلى ${shortDate(to)}` : "من بداية السجل";
+  const colorOf = v => v > 0 ? "#c0392b" : v < 0 ? "#1e8e3e" : "#0a8f83";
+  const rows = txs.length ? txs.map(t => {
+    const isDebt = t.type === "debt";
+    return `<tr>
+      <td>${shortDate(t.date)}</td>
+      <td class="wd">${weekday(t.date)}</td>
+      <td><span class="${isDebt ? "tag-debt" : "tag-pay"}">${isDebt ? "دين" : "تسديد"}</span></td>
+      <td class="money ${isDebt ? "pr-neg" : "pr-pos"}">${isDebt ? "+" : "−"}${fmt(t.amount)}</td>
+      <td class="balance">${fmt(balances.get(t.id))}</td>
+    </tr>`;
+  }).join("") : `<tr><td class="pr-empty" colspan="5">لا توجد حركات خلال هذه الفترة</td></tr>`;
+  return `
     <div class="pr-head">
-      <div><h1>صيدلية الأم</h1><div class="ph">كشف حساب موظف — ${esc(emp.name)}</div></div>
-      <div class="ph">تاريخ الإصدار: ${describeDate(localDateString())}</div>
+      <div><h1>صيدلية الأم</h1><div class="ph2">دفتر ديون الموظفين — كشف حساب</div></div>
+      <div class="pr-meta">
+        <div>الموظف: <b>${esc(emp.name)}</b></div>
+        <div>الفترة: <b>${period}</b></div>
+        <div>تاريخ الإصدار: <b>${describeDate(localDateString())}</b></div>
+      </div>
     </div>
     <div class="pr-sum">
-      <div><div class="l">${sum.balance > 0 ? "المتبقي عليه" : sum.balance < 0 ? "رصيد له" : "الحساب مسدد بالكامل"}</div><div class="v" style="color:${sum.balance > 0 ? "#c0392b" : "#1e8e3e"}">${fmt(Math.abs(sum.balance))} د.ع</div></div>
+      <div><div class="l">الرصيد السابق</div><div class="v" style="color:${colorOf(opening)}">${fmt(Math.abs(opening))} د.ع</div></div>
+      <div><div class="l">ديون الفترة</div><div class="v" style="color:#c0392b">${fmt(totals.debts)} د.ع</div></div>
+      <div><div class="l">تسديدات الفترة</div><div class="v" style="color:#1e8e3e">${fmt(totals.payments)} د.ع</div></div>
+      <div><div class="l">الرصيد النهائي ${finalBal > 0 ? "عليه" : finalBal < 0 ? "له" : ""}</div><div class="v" style="color:${colorOf(finalBal)}">${fmt(Math.abs(finalBal))} د.ع</div></div>
     </div>
     <table class="pr-table">
-      <thead><tr><th>التاريخ</th><th>الحركة</th><th>المبلغ</th><th>الرصيد المتراكم</th></tr></thead>
-      <tbody>${txs.map(t => `<tr>
-        <td>${shortDate(t.date)} · ${weekday(t.date)}</td>
-        <td>${t.type === "debt" ? "دين" : "تسديد"}${t.note ? ` — ${esc(t.note)}` : ""}</td>
-        <td class="${t.type === "debt" ? "r" : "g"}">${t.type === "debt" ? "+" : "−"}${fmt(t.amount)}</td>
-        <td>${fmt(balances.get(t.id))}</td>
-      </tr>`).join("")}</tbody>
+      <colgroup><col style="width:17%"><col style="width:15%"><col style="width:16%"><col style="width:22%"><col style="width:30%"></colgroup>
+      <thead><tr><th>التاريخ</th><th>اليوم</th><th>الحركة</th><th>المبلغ</th><th>الرصيد التراكمي</th></tr></thead>
+      <tbody>
+        ${hasBefore ? `<tr class="opening"><td>—</td><td>—</td><td colspan="2">رصيد افتتاحي قبل الفترة</td><td>${fmt(opening)}</td></tr>` : ""}
+        ${rows}
+      </tbody>
+      <tfoot><tr>
+        <td colspan="3">مجموع الفترة</td>
+        <td><span class="pr-neg">+${fmt(totals.debts)}</span> · <span class="pr-pos">−${fmt(totals.payments)}</span></td>
+        <td>${fmt(finalBal)}</td>
+      </tr></tfoot>
     </table>
-    <div class="pr-foot"><span>صيدلية الأم — ديون الموظفين</span><span>التوقيع: _________</span></div>`;
+    <div class="pr-foot"><span>صيدلية الأم — ديون الموظفين · ${period}</span><span>توقيع المستلم: ______________</span></div>`;
+}
+
+exportCreate.addEventListener("click", async () => {
+  if (exportCreate.disabled) return;
+  const emp = state.employees.find(e => e.id === state.employeeId);
+  if (!emp) return;
+  let from = null, to = null;
+  if (exportRange !== "all") {
+    from = exportFrom.value;
+    to = exportTo.value;
+    if (!from || !to) { exportError.textContent = "حدد تاريخ البداية والنهاية"; return; }
+    if (from > to) { exportError.textContent = "تاريخ البداية يجب أن يسبق تاريخ النهاية"; return; }
+  }
+  exportError.textContent = "";
+  exportCreate.disabled = true;
+  exportOverlay.classList.add("show");
+  exportStep.textContent = "تجميع الحركات";
+  exportFill.style.width = "18%";
+  await nextFrame();
+
+  const all = transactionsForEmployee(state.transactions, emp.id).slice().sort(compareTransactionsAscending);
+  const before = from ? all.filter(t => t.date < from) : [];
+  let opening = 0;
+  for (const t of before) opening += t.type === "debt" ? t.amount : -t.amount;
+  const txs = from ? all.filter(t => t.date >= from && t.date <= to) : all;
+  let run = opening;
+  const balances = new Map();
+  for (const t of txs) {
+    run += t.type === "debt" ? t.amount : -t.amount;
+    balances.set(t.id, run);
+  }
+  const totals = summarizeTransactions(txs);
+
+  exportStep.textContent = "بناء جدول الكشف";
+  exportFill.style.width = "55%";
+  await nextFrame();
+  $("print-report").innerHTML = reportHTML({ emp, from, to, txs, balances, opening, totals, finalBal: run, hasBefore: before.length > 0 });
+
+  exportStep.textContent = "فتح نافذة الطباعة";
+  exportFill.style.width = "82%";
+  await nextFrame();
+  const finish = () => {
+    clearTimeout(safety);
+    window.removeEventListener("afterprint", finish);
+    exportStep.textContent = "اكتمل الكشف";
+    exportFill.style.width = "100%";
+    setTimeout(() => {
+      exportOverlay.classList.remove("show");
+      hideSheet();
+      exportCreate.disabled = false;
+    }, 450);
+  };
+  const safety = setTimeout(finish, 20000);
+  window.addEventListener("afterprint", finish);
   window.print();
 });
 
@@ -508,6 +649,19 @@ const handlers = {
 
 (async function boot() {
   const t0 = performance.now();
+  const fill = $("loader-fill");
+  const pct = $("loader-pct");
+  let p = 0, done = false;
+  const render = () => {
+    const v = Math.min(100, Math.round(p));
+    fill.style.width = v + "%";
+    pct.textContent = v + "%";
+  };
+  render();
+  const iv = setInterval(() => {
+    p = done ? Math.min(100, p + Math.max((100 - p) * 0.22, 3)) : p + (92 - p) * 0.075;
+    render();
+  }, 60);
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
     navigator.serviceWorker.register("./sw.js", { scope: "./" }).catch(() => {});
   }
@@ -517,12 +671,14 @@ const handlers = {
     console.error(err);
     setConn("local");
   }
-  const wait = Math.max(0, 650 - (performance.now() - t0));
-  setTimeout(() => {
-    $("app").hidden = false;
-    const loader = $("loader");
-    setTimeout(() => { loader.classList.add("fd"); setTimeout(() => loader.remove(), 400); }, 120);
-    PGS.forEach((p, i) => p.toggleAttribute("inert", i !== cur));
-    paint(cur);
-  }, wait);
+  await new Promise(r => setTimeout(r, Math.max(0, 700 - (performance.now() - t0))));
+  done = true;
+  await new Promise(r => {
+    const ck = setInterval(() => { if (p >= 100) { clearInterval(ck); clearInterval(iv); r(); } }, 60);
+  });
+  $("app").hidden = false;
+  const loader = $("loader");
+  setTimeout(() => { loader.classList.add("fd"); setTimeout(() => loader.remove(), 400); }, 120);
+  PGS.forEach((pg, i) => pg.toggleAttribute("inert", i !== cur));
+  paint(cur);
 })();

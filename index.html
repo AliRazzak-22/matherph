@@ -22,13 +22,15 @@
     <p class="ld__brand grad-word">صيدلية الأم</p>
     <p class="ld__title">دفتر ديون الموظفين</p>
     <p id="loader-status" class="ld__status">جاري تحميل الحسابات…</p>
+    <div class="ld__track" aria-hidden="true"><i class="ld__fill" id="loader-fill"></i></div>
+    <p class="ld__pct" id="loader-pct" aria-hidden="true">0%</p>
   </div>
 
   <main id="app" hidden>
     <header class="lt">
       <div class="lt__id">
         <div class="brand">
-          <img class="brand__logo" src="./assets/logo.svg" alt="شعار صيدلية الأم" width="44" height="44">
+          <img class="brand__logo" src="./assets/logo.svg" alt="شعار صيدلية الأم" width="54" height="54">
           <h1 class="brand__name grad-word">صيدلية الأم</h1>
         </div>
         <div class="lt__meta"><span class="dot" id="conn-dot"></span><span class="sy" id="conn-text">جارٍ الربط…</span></div>
@@ -151,6 +153,51 @@
       </form>
     </div>
   </section>
+
+  <section id="note-sheet" class="sheet sheet--form" role="dialog" aria-modal="true" aria-label="ملاحظة الحركة" hidden>
+    <div class="sheet-hd">
+      <button type="button" data-close-sheet>إغلاق</button>
+      <b>ملاحظة الحركة</b>
+      <span></span>
+    </div>
+    <div class="sheet-body">
+      <div class="nt-meta" id="note-meta"></div>
+      <textarea id="note-view" class="note-view" readonly rows="4" aria-label="نص الملاحظة"></textarea>
+      <p class="nt-empty" id="note-empty" hidden>لا توجد ملاحظة لهذه الحركة</p>
+    </div>
+  </section>
+
+  <section id="export-sheet" class="sheet sheet--form" role="dialog" aria-modal="true" aria-labelledby="export-sheet-title" hidden>
+    <div class="sheet-hd">
+      <button type="button" data-close-sheet>إلغاء</button>
+      <b id="export-sheet-title">تصدير كشف PDF</b>
+      <span></span>
+    </div>
+    <div class="sheet-body">
+      <p class="mu sheet-sub" id="export-employee-name"></p>
+      <div class="seg" role="group" aria-label="تحديد مدة الكشف">
+        <button type="button" data-range="7">آخر أسبوع</button>
+        <button class="on" type="button" data-range="30">آخر 30 يوم</button>
+        <button type="button" data-range="all">كل الحركات</button>
+      </div>
+      <div class="field-row" id="export-range-fields">
+        <label class="field"><span>من</span><input id="export-from" type="date"></label>
+        <label class="field"><span>إلى</span><input id="export-to" type="date"></label>
+      </div>
+      <p class="field-error" id="export-error" role="alert"></p>
+      <button id="export-create" class="btn" type="button">إنشاء ملف PDF</button>
+    </div>
+  </section>
+
+  <div id="export-overlay" class="xoverlay" aria-live="polite">
+    <div class="xcard">
+      <div class="sp big-sp" aria-hidden="true"></div>
+      <b class="xt">جارٍ تجهيز الكشف…</b>
+      <span class="xs" id="export-step">تجهيز الطلب</span>
+      <div class="ld__track"><i class="ld__fill" id="export-fill" style="width:6%"></i></div>
+      <span class="xsub">لحظات ويجهّز كشف الحساب للطباعة</span>
+    </div>
+  </div>
 
   <div id="toast" role="status" aria-live="polite"></div>
   <section id="print-report" aria-hidden="true"></section>
