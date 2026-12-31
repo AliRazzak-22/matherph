@@ -168,6 +168,26 @@
     </div>
   </section>
 
+  <section id="tx-menu-sheet" class="sheet sheet--form" role="dialog" aria-modal="true" aria-label="خيارات الحركة" hidden>
+    <div class="sheet-hd">
+      <button type="button" data-close-sheet>إلغاء</button>
+      <b>خيارات الحركة</b>
+      <span></span>
+    </div>
+    <div class="sheet-body">
+      <div class="nt-meta" id="tx-menu-meta"></div>
+      <div id="tx-menu-main">
+        <button class="btn" id="tx-menu-edit" type="button">تعديل الحركة</button>
+        <button class="btn menu-del" id="tx-menu-delete" type="button">حذف الحركة</button>
+      </div>
+      <div id="tx-menu-confirm" hidden>
+        <p class="confirm-q">تحذف الحركة نهائيًا من السجل ومن كشف الحساب؟</p>
+        <button class="btn menu-del" id="tx-menu-confirm-yes" type="button">نعم، احذف</button>
+        <button class="btn" id="tx-menu-confirm-no" type="button">تراجع</button>
+      </div>
+    </div>
+  </section>
+
   <section id="export-sheet" class="sheet sheet--form" role="dialog" aria-modal="true" aria-labelledby="export-sheet-title" hidden>
     <div class="sheet-hd">
       <button type="button" data-close-sheet>إلغاء</button>

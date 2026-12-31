@@ -7,6 +7,11 @@ function makeId() {
   return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
+function journalFields(entry) {
+  const { op, ...fields } = entry;
+  return fields;
+}
+
 function readLocalData() {
   try {
     const saved = JSON.parse(localStorage.getItem(LOCAL_STORAGE_KEY));
@@ -55,6 +60,18 @@ export class LocalStore {
 
   async addTransaction(transaction) {
     this.data.transactions.push({ ...transaction, id: makeId(), createdAt: Date.now() });
+    this.persist();
+    this.emit();
+  }
+
+  async updateTransaction(id, patch) {
+    this.data.transactions = this.data.transactions.map(t => (t.id === id ? { ...t, ...patch } : t));
+    this.persist();
+    this.emit();
+  }
+
+  async deleteTransaction(id) {
+    this.data.transactions = this.data.transactions.filter(t => t.id !== id);
     this.persist();
     this.emit();
   }
@@ -311,9 +328,15 @@ export class CloudStore {
 
   emitMerged() {
     const empIds = new Set(this.employees.map(e => e.id));
-    const txIds = new Set(this.transactions.map(t => t.id));
+    let txs = [...this.transactions];
+    for (const j of this.local.data.transactions) {
+      if (j.op === "delete") txs = txs.filter(t => t.id !== j.id);
+      else if (j.op === "update") txs = txs.map(t => (t.id === j.id ? { ...t, ...journalFields(j) } : t));
+      else if (!txs.some(t => t.id === j.id)) txs.push(j);
+    }
+    this.mergedTransactions = txs;
     this.handlers.onEmployees([...this.employees, ...this.local.data.employees.filter(e => !empIds.has(e.id))]);
-    this.handlers.onTransactions([...this.transactions, ...this.local.data.transactions.filter(t => !txIds.has(t.id))]);
+    this.handlers.onTransactions(txs);
   }
 
   pruneJournal() {
@@ -323,7 +346,7 @@ export class CloudStore {
       if (empIds.has(emp.id)) this.local.removeEmployeeJournal(emp.id);
     }
     for (const tx of [...this.local.data.transactions]) {
-      if (txIds.has(tx.id)) this.local.removeTransactionJournal(tx.id);
+      if (!tx.op && txIds.has(tx.id)) this.local.removeTransactionJournal(tx.id);
     }
   }
 
@@ -349,7 +372,29 @@ export class CloudStore {
       push(this.employeesRef, emp.id, { name: emp.name, createdAt: this.FS.serverTimestamp() }, id => this.local.removeEmployeeJournal(id));
     }
     for (const tx of this.local.data.transactions) {
-      const payload = { employeeId: tx.employeeId, type: tx.type, amount: tx.amount, date: tx.date, createdAt: this.FS.serverTimestamp() };
+      if (tx.op === "delete") {
+        if (this.inflight.has(tx.id)) continue;
+        this.inflight.add(tx.id);
+        this.FS.deleteDoc(this.FS.doc(this.transactionsRef, tx.id)).then(() => {
+          this.inflight.delete(tx.id);
+          this.local.removeTransactionJournal(tx.id);
+          this.emitMerged();
+          this.refreshState();
+          if (!this.hasPending()) { this.flushDelay = 3000; clearTimeout(this.flushTimer); }
+        }).catch(() => {
+          this.inflight.delete(tx.id);
+          this.scheduleFlush();
+        });
+        continue;
+      }
+      const isUpdate = tx.op === "update";
+      const payload = {
+        employeeId: tx.employeeId,
+        type: tx.type,
+        amount: tx.amount,
+        date: tx.date,
+        createdAt: isUpdate ? this.FS.Timestamp.fromMillis(tx.createdAt || Date.now()) : this.FS.serverTimestamp()
+      };
       if (tx.note) payload.note = String(tx.note).slice(0, 240);
       push(this.transactionsRef, tx.id, payload, id => this.local.removeTransactionJournal(id));
     }
@@ -386,6 +431,34 @@ export class CloudStore {
     };
     if (transaction.note) entry.note = String(transaction.note).slice(0, 240);
     this.local.data.transactions.push(entry);
+    this.local.persist();
+    this.emitMerged();
+    if (this.initOk && !this.journalOn) this.flushPending();
+    else this.setState("local");
+  }
+
+  async updateTransaction(id, patch) {
+    const base = (this.mergedTransactions || []).find(t => t.id === id);
+    const note = patch.note !== undefined ? patch.note : base?.note;
+    const entry = {
+      op: "update",
+      id,
+      employeeId: patch.employeeId ?? base?.employeeId,
+      type: patch.type ?? base?.type,
+      amount: patch.amount ?? base?.amount,
+      date: patch.date ?? base?.date,
+      createdAt: base?.createdAt ?? Date.now(),
+      note: String(note || "")
+    };
+    this.local.data.transactions.push(entry);
+    this.local.persist();
+    this.emitMerged();
+    if (this.initOk && !this.journalOn) this.flushPending();
+    else this.setState("local");
+  }
+
+  async deleteTransaction(id) {
+    this.local.data.transactions.push({ op: "delete", id });
     this.local.persist();
     this.emitMerged();
     if (this.initOk && !this.journalOn) this.flushPending();

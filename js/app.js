@@ -308,10 +308,14 @@ function renderActivity() {
       <span class="v ${isDebt ? "cr" : "cg"}">${isDebt ? "+" : "−"}${fmt(t.amount)} <i class="unit">د.ع</i></span>
     </div>`;
   }).join("");
-  activityList.querySelectorAll(".activity-item[data-tx]").forEach(el => el.addEventListener("click", () => {
-    const tx = state.transactions.find(t => t.id === el.dataset.tx);
-    if (tx) openNote(tx);
-  }));
+  activityList.querySelectorAll(".activity-item[data-tx]").forEach(el => {
+    el.addEventListener("click", () => {
+      if (longPressSuppressed()) return;
+      const tx = state.transactions.find(t => t.id === el.dataset.tx);
+      if (tx) openNote(tx);
+    });
+    attachLongPress(el, () => openTxMenu(el.dataset.tx));
+  });
   $("activity-empty").hidden = txs.length > 0;
 }
 
@@ -342,10 +346,14 @@ function renderStatement() {
       <td class="mt ${rb > 0 ? "cr" : rb < 0 ? "cg" : ""}">${fmt(rb)}</td>
     </tr>`;
   }).join("");
-  $("statement-rows").querySelectorAll("tr[data-tx]").forEach(tr => tr.addEventListener("click", () => {
-    const tx = state.transactions.find(t => t.id === tr.dataset.tx);
-    if (tx) openNote(tx);
-  }));
+  $("statement-rows").querySelectorAll("tr[data-tx]").forEach(tr => {
+    tr.addEventListener("click", () => {
+      if (longPressSuppressed()) return;
+      const tx = state.transactions.find(t => t.id === tr.dataset.tx);
+      if (tx) openNote(tx);
+    });
+    attachLongPress(tr, () => openTxMenu(tr.dataset.tx));
+  });
 }
 
 function renderAll() {
@@ -392,6 +400,87 @@ function openNote(tx) {
   if (tx.note) setTimeout(() => noteView.focus(), 380);
 }
 
+/* ---------------- long-press transaction menu ---------------- */
+let lpSuppressUntil = 0;
+const longPressSuppressed = () => performance.now() < lpSuppressUntil;
+
+function attachLongPress(el, onLongPress) {
+  let timer = 0, sx = 0, sy = 0;
+  const clear = () => { clearTimeout(timer); timer = 0; el.classList.remove("lp-hold"); };
+  el.addEventListener("pointerdown", e => {
+    if (e.button) return;
+    sx = e.clientX; sy = e.clientY;
+    el.classList.add("lp-hold");
+    timer = setTimeout(() => {
+      clear();
+      lpSuppressUntil = performance.now() + 700;
+      navigator.vibrate?.(28);
+      onLongPress();
+    }, 460);
+  });
+  el.addEventListener("pointermove", e => { if (timer && Math.hypot(e.clientX - sx, e.clientY - sy) > 12) clear(); });
+  el.addEventListener("pointerup", clear);
+  el.addEventListener("pointercancel", clear);
+  el.addEventListener("pointerleave", clear);
+}
+
+const txMenuSheet = $("tx-menu-sheet");
+
+function openTxMenu(id) {
+  const tx = state.transactions.find(t => t.id === id);
+  if (!tx) return;
+  txMenuSheet.dataset.tx = id;
+  const isDebt = tx.type === "debt";
+  $("tx-menu-meta").innerHTML = `<span class="tp ${isDebt ? "debt" : "pay"}">${isDebt ? "دين" : "تسديد"}</span>
+    <b>${shortDate(tx.date)} · ${weekday(tx.date)}</b>
+    <b class="amt ${isDebt ? "cr" : "cg"}">${isDebt ? "+" : "−"}${fmt(tx.amount)} د.ع</b>`;
+  $("tx-menu-confirm").hidden = true;
+  $("tx-menu-main").hidden = false;
+  showSheet(txMenuSheet);
+}
+
+$("tx-menu-edit").addEventListener("click", () => {
+  const tx = state.transactions.find(t => t.id === txMenuSheet.dataset.tx);
+  hideSheet();
+  if (tx) openTransactionEdit(tx);
+});
+
+$("tx-menu-delete").addEventListener("click", () => {
+  $("tx-menu-main").hidden = true;
+  $("tx-menu-confirm").hidden = false;
+});
+
+$("tx-menu-confirm-no").addEventListener("click", () => {
+  $("tx-menu-confirm").hidden = true;
+  $("tx-menu-main").hidden = false;
+});
+
+$("tx-menu-confirm-yes").addEventListener("click", async e => {
+  e.currentTarget.disabled = true;
+  try {
+    await store.deleteTransaction(txMenuSheet.dataset.tx);
+    hideSheet();
+    toast("تم حذف الحركة");
+  } finally {
+    e.currentTarget.disabled = false;
+  }
+});
+
+function openTransactionEdit(tx) {
+  editingTxId = tx.id;
+  setType(tx.type);
+  amountInput.value = String(tx.amount);
+  noteInput.value = tx.note || "";
+  txError.textContent = "";
+  dateInput.value = tx.date;
+  refreshDate();
+  refreshAmount();
+  const emp = state.employees.find(e => e.id === tx.employeeId);
+  $("transaction-employee-name").textContent = emp ? `الحساب: ${emp.name}` : "";
+  showSheet(txSheet);
+  setTimeout(() => amountInput.focus(), 380);
+}
+
 /* ---------------- employee form ---------------- */
 const employeeSheet = $("employee-sheet");
 const employeeName = $("employee-name");
@@ -431,11 +520,23 @@ const txError = $("transaction-error");
 const saveBtn = $("save-transaction");
 const txTitle = $("transaction-sheet-title");
 
+let editingTxId = null;
+
+function applyTxLabels() {
+  const isDebt = state.txType === "debt";
+  if (editingTxId) {
+    txTitle.textContent = isDebt ? "تعديل الدين" : "تعديل التسديد";
+    saveBtn.textContent = "حفظ التعديل";
+  } else {
+    txTitle.textContent = isDebt ? "إضافة دين" : "تسجيل تسديد";
+    saveBtn.textContent = isDebt ? "حفظ الدين" : "حفظ التسديد";
+  }
+}
+
 function setType(type) {
   state.txType = type;
   txSheet.querySelectorAll("[data-type]").forEach(b => b.classList.toggle("on", b.dataset.type === type));
-  txTitle.textContent = type === "debt" ? "إضافة دين" : "تسجيل تسديد";
-  saveBtn.textContent = type === "debt" ? "حفظ الدين" : "حفظ التسديد";
+  applyTxLabels();
 }
 
 document.querySelectorAll("[data-type]").forEach(b => b.addEventListener("click", () => setType(b.dataset.type)));
@@ -454,6 +555,7 @@ dateInput.addEventListener("input", refreshDate);
 
 document.querySelectorAll("[data-transaction]").forEach(b => b.addEventListener("click", () => {
   if (state.employeeId === null) return;
+  editingTxId = null;
   setType(b.dataset.transaction);
   amountInput.value = "";
   noteInput.value = "";
@@ -472,22 +574,26 @@ $("transaction-form").addEventListener("submit", async e => {
   const amount = parseAmount(amountInput.value);
   if (!amount) { txError.textContent = "أدخل مبلغاً صحيحاً أكبر من صفر"; return; }
   if (!dateInput.value) { txError.textContent = "اختر التاريخ"; return; }
-  if (state.employeeId === null) { txError.textContent = "لم يتم تحديد الموظف"; return; }
+  const employeeId = editingTxId
+    ? (state.transactions.find(t => t.id === editingTxId)?.employeeId ?? state.employeeId)
+    : state.employeeId;
+  if (employeeId === null) { txError.textContent = "لم يتم تحديد الموظف"; return; }
   txError.textContent = "";
   saveBtn.disabled = true;
+  const note = noteInput.value.trim();
   try {
-    await store.addTransaction({
-      employeeId: state.employeeId,
-      type: state.txType,
-      amount,
-      date: dateInput.value,
-      note: noteInput.value.trim() || undefined
-    });
+    if (editingTxId) {
+      await store.updateTransaction(editingTxId, { employeeId, type: state.txType, amount, date: dateInput.value, note });
+    } else {
+      await store.addTransaction({ employeeId, type: state.txType, amount, date: dateInput.value, note: note || undefined });
+    }
   } finally {
     saveBtn.disabled = false;
   }
+  const wasEdit = Boolean(editingTxId);
+  editingTxId = null;
   hideSheet();
-  toast(state.txType === "debt" ? "تم تسجيل الدين" : "تم تسجيل التسديد");
+  toast(wasEdit ? "تم تعديل الحركة" : state.txType === "debt" ? "تم تسجيل الدين" : "تم تسجيل التسديد");
 });
 
 /* ---------------- filters + search ---------------- */

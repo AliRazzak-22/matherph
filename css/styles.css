@@ -289,6 +289,15 @@ tbody tr[data-tx]:active td{background:var(--c2)}
   background:linear-gradient(90deg,transparent,rgba(255,255,255,.35),transparent);animation:shim 1.2s infinite}
 @keyframes shim{to{transform:translateX(100%)}}
 
+/* ============ long-press transaction menu ============ */
+.activity-item,tr[data-tx]{transition:transform .16s ease,opacity .16s ease}
+.lp-hold{transform:scale(.975);opacity:.8}
+#tx-menu-main,#tx-menu-confirm{display:grid;gap:10px;margin-top:14px}
+.btn.menu-del{border:1.6px solid transparent;color:#fff;
+  background:linear-gradient(#000,#000) padding-box,linear-gradient(120deg,#ff8a80,#e53935 52%,#b71c1c) border-box;
+  box-shadow:0 8px 22px rgba(0,0,0,.40);font-weight:800}
+.confirm-q{font-size:13.5px;font-weight:700;color:var(--tx);text-align:center;margin:2px 0 4px}
+
 /* ============ print report (A4) ============ */
 #print-report{display:none}
 @media print{

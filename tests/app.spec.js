@@ -141,6 +141,78 @@ test("complete employee debt workflow on a phone", async ({ page }, testInfo) =>
   expect(errors).toEqual([]);
 });
 
+test("long-press a transaction row opens edit and delete menu", async ({ page }) => {
+  await page.goto("/?demo=local");
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await expect(page.locator("#loader")).toBeHidden();
+  await page.locator("#add-employee-button").click();
+  await page.locator("#employee-name").fill("حسين علي");
+  await page.locator("#employee-form button[type=submit]").click();
+  await page.locator(".emp-row").click();
+  await page.locator('[data-transaction="debt"]').click();
+  await page.locator("#transaction-amount").fill("100000");
+  await page.locator("#transaction-date").fill("2026-12-01");
+  await page.locator("#transaction-note").fill("سلفة تجربة");
+  await page.locator("#transaction-form button[type=submit]").click();
+  await page.locator('[data-transaction="payment"]').click();
+  await page.locator("#transaction-amount").fill("40000");
+  await page.locator("#transaction-form button[type=submit]").click();
+  await expect(page.locator("#statement-balance")).toHaveText("60,000");
+  await expect(page.locator("#transaction-sheet")).toBeHidden();
+
+  const longPress = async locator => {
+    const box = await locator.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(650);
+    await page.mouse.up();
+  };
+
+  // long-press the debt row in the statement → menu → edit amount
+  await longPress(page.locator("#statement-rows tr[data-tx]").first());
+  await expect(page.locator("#tx-menu-sheet")).toHaveClass(/is-open/);
+  await expect(page.locator("#tx-menu-meta")).toContainText("دين");
+  await page.locator("#tx-menu-edit").click();
+  await expect(page.locator("#transaction-sheet")).toHaveClass(/is-open/);
+  await expect(page.locator("#transaction-sheet-title")).toHaveText("تعديل الدين");
+  await expect(page.locator("#transaction-amount")).toHaveValue("100000");
+  await expect(page.locator("#transaction-note")).toHaveValue("سلفة تجربة");
+  await page.locator("#transaction-amount").fill("60000");
+  await page.locator("#transaction-form button[type=submit]").click();
+  await expect(page.locator("#statement-balance")).toHaveText("20,000");
+  await expect(page.locator("#statement-rows tr[data-tx]")).toHaveCount(2);
+  await expect(page.locator("#transaction-sheet")).toBeHidden();
+
+  // long-press the payment row → delete → confirm
+  await longPress(page.locator("#statement-rows tr[data-tx]").nth(1));
+  await expect(page.locator("#tx-menu-sheet")).toHaveClass(/is-open/);
+  await page.locator("#tx-menu-delete").click();
+  await expect(page.locator("#tx-menu-confirm")).toBeVisible();
+  await page.locator("#tx-menu-confirm-yes").click();
+  await expect(page.locator("#tx-menu-sheet")).not.toHaveClass(/is-open/);
+  await expect(page.locator("#statement-rows tr[data-tx]")).toHaveCount(1);
+  await expect(page.locator("#statement-balance")).toHaveText("60,000");
+
+  // a plain tap after the suppression window still opens the note
+  await page.waitForTimeout(800);
+  await page.locator("#statement-rows tr[data-tx]").first().click();
+  await expect(page.locator("#note-sheet")).toHaveClass(/is-open/);
+  await expect(page.locator("#note-view")).toHaveValue("سلفة تجربة");
+  await page.locator("#note-sheet [data-close-sheet]").click();
+
+  // long-press works from the activity list too
+  await page.locator("#statement-back").click();
+  await page.locator('[data-tab="1"]').click();
+  await page.waitForTimeout(500);
+  await expect(page.locator(".activity-item")).toHaveCount(1);
+  await longPress(page.locator(".activity-item").first());
+  await expect(page.locator("#tx-menu-sheet")).toHaveClass(/is-open/);
+  await expect(page.locator("#tx-menu-meta")).toContainText("دين");
+  await page.locator("#tx-menu-sheet [data-close-sheet]").click();
+  await expect(page.locator("#tx-menu-sheet")).not.toHaveClass(/is-open/);
+});
+
 test("statement sheet closes on system back", async ({ page }) => {
   await page.goto("/?demo=local");
   await page.evaluate(() => localStorage.clear());
